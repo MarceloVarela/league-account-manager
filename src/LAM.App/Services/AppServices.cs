@@ -27,7 +27,7 @@ public sealed class AppServices
         Trace = LoginTrace.InDirectory(Paths.LogDirectory);
 
         Capture = new PostLoginCapture(Yaml, Identity, clock: null, trace: Trace);
-        GameStarter = new GameStarter(Processes, UiProfile, Trace);
+        GameStarter = new GameStarter(Processes, RiotPaths, UiProfile, Trace);
         AccountProbe = new ClientAccountProbe(RiotPaths, Yaml);
         Icons = new ProfileIconCache(Paths.IconCacheDirectory);
         Catalogue = new SkinCatalogue(Paths.CatalogueDirectory);

@@ -104,6 +104,23 @@ public sealed class RiotLocalApiClient : IDisposable
     }
 
     /// <summary>
+    /// POSTs to a loopback endpoint and returns the response status, or null when the client could
+    /// not be reached. Used to drive the client — e.g. ask it to launch a product — rather than read.
+    /// </summary>
+    public async Task<HttpStatusCode?> TryPostAsync(string path, HttpContent? content, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await _http.PostAsync(path, content, cancellationToken);
+            return response.StatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Fetches a binary asset, such as a skin tile. The client serves its own art tree on loopback,
     /// which is faster than any mirror and needs no internet connection.
     /// </summary>

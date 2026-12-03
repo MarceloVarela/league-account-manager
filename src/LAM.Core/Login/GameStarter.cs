@@ -56,12 +56,17 @@ public sealed class GameStarter
     private readonly RiotProcessManager _processes;
     private readonly LoginUiProfile _profile;
     private readonly LoginTrace _trace;
+    private readonly RiotClientLauncher _apiLauncher;
 
-    public GameStarter(RiotProcessManager processes, LoginUiProfile profile, LoginTrace? trace = null)
+    // Guards the one-time candidate dump per launch attempt (reset at the top of TryStartGameAsync).
+    private bool _loggedCandidates;
+
+    public GameStarter(RiotProcessManager processes, RiotPaths paths, LoginUiProfile profile, LoginTrace? trace = null)
     {
         _processes = processes;
         _profile = profile;
         _trace = trace ?? LoginTrace.Null;
+        _apiLauncher = new RiotClientLauncher(paths);
     }
 
     public async Task<GameStartOutcome> TryStartGameAsync(
@@ -80,6 +85,14 @@ public sealed class GameStarter
         }
 
         context.Report(LoginStage.WaitingForSignIn, "Starting League…");
+
+        _loggedCandidates = false;
+
+        // Language-independent launch first: ask the Riot Client to start League through its own API,
+        // so a client whose Play button is not labelled "Play" (e.g. a Portuguese "Jogar" client) still
+        // launches. Falls through to clicking the button when the API route is unavailable.
+        if (await TryApiLaunchAsync(cancellationToken))
+            return GameStartOutcome.Clicked;
 
         using var inspector = new RiotWindowInspector(_profile);
 
@@ -101,6 +114,42 @@ public sealed class GameStarter
         // Not a failure of the sign-in: the account is signed in regardless.
         _trace.Write("could not find the Play button; signed in but the game was not started");
         return GameStartOutcome.NotStarted;
+    }
+
+    /// <summary>
+    /// Asks the Riot Client to launch League through its API. Returns true only once the League client
+    /// process is actually up; any other outcome — route missing (404), no response, or an accepted
+    /// POST that produced no client — returns false so the caller falls back to the Play button. Every
+    /// outcome is traced, so whether the API route works on a given client is visible in login.log.
+    /// </summary>
+    private async Task<bool> TryApiLaunchAsync(CancellationToken cancellationToken)
+    {
+        System.Net.HttpStatusCode? status;
+        try
+        {
+            status = await _apiLauncher.TryLaunchLeagueAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _trace.Write("API launch errored (" + ex.GetType().Name + "); using the Play button");
+            return false;
+        }
+
+        _trace.Write("API launch POST " + RiotClientLauncher.LaunchRoute + " -> "
+                     + (status?.ToString() ?? "no response"));
+
+        var accepted = status is System.Net.HttpStatusCode.OK or System.Net.HttpStatusCode.Created
+                              or System.Net.HttpStatusCode.Accepted or System.Net.HttpStatusCode.NoContent;
+        if (!accepted) return false;
+
+        if (await LeagueStartedAsync(TimeSpan.FromSeconds(30), cancellationToken))
+        {
+            _trace.Write("API launch worked; the League client is up");
+            return true;
+        }
+
+        _trace.Write("API launch was accepted but no League client appeared; using the Play button");
+        return false;
     }
 
     /// <summary>
@@ -184,7 +233,20 @@ public sealed class GameStarter
             // No buttons at all means the tree is not ready, not that the page has none.
             if (buttons.Count == 0) return (null, false);
 
-            var index = PlayButtonChooser.Choose(buttons.Select(RiotWindowInspector.DescribeButton).ToList());
+            var described = buttons.Select(RiotWindowInspector.DescribeButton).ToList();
+            var index = PlayButtonChooser.Choose(described);
+
+            // Nothing matched on a readable page: dump every candidate once. A Play button whose label
+            // is not what we expect — a different language, extra characters, or the visible text sitting
+            // on a child node — is otherwise invisible, leaving only "could not find the Play button".
+            if (index is null && !_loggedCandidates)
+            {
+                _loggedCandidates = true;
+                _trace.Write("Play not matched among " + described.Count + " buttons; candidates:");
+                foreach (var candidate in described)
+                    _trace.Write("  " + candidate.Describe());
+            }
+
             return (index is null ? null : buttons[index.Value], true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
