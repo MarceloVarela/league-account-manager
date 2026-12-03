@@ -91,14 +91,14 @@ public sealed class HelloUnlock
 
         var stored = File.ReadAllBytes(_paths.HelloFile);
         if (stored.Length <= ChallengeSize)
-            throw new HelloUnlockException("The Windows Hello data for this vault is corrupt. Unlock with your master password and re-enable Hello.");
+            throw new HelloUnlockException("The Windows Hello data for this vault is corrupt. Unlock with your master password and re-enable Hello.", HelloFailureKind.Corrupt);
 
         var challenge = stored[..ChallengeSize];
         var sealedKey = stored[ChallengeSize..];
 
         var open = await KeyCredentialManager.OpenAsync(CredentialName);
         if (open.Status != KeyCredentialStatus.Success)
-            throw new HelloUnlockException(Describe(open.Status));
+            throw new HelloUnlockException(Describe(open.Status), KindOf(open.Status));
 
         var signature = await SignAsync(open.Credential, challenge);
         try
@@ -112,7 +112,8 @@ public sealed class HelloUnlock
         {
             throw new HelloUnlockException(
                 "Windows Hello succeeded but the stored key no longer matches this vault. " +
-                "Unlock with your master password and re-enable Hello.");
+                "Unlock with your master password and re-enable Hello.",
+                HelloFailureKind.KeyMismatch);
         }
         catch (VaultProfileMismatchException)
         {
@@ -199,11 +200,12 @@ public sealed class HelloUnlock
                       + "or hardware fault, not a problem with your vault — unlock with your master "
                       + "password, which does not use the TPM."
                     : "Windows Hello failed at the signing step (0x" + ex.HResult.ToString("X8")
-                      + "). Unlock with your master password.");
+                      + "). Unlock with your master password.",
+                ex.HResult == TbsBadParameter ? HelloFailureKind.TpmUnresponsive : HelloFailureKind.Other);
         }
 
         if (result.Status != KeyCredentialStatus.Success)
-            throw new HelloUnlockException(Describe(result.Status));
+            throw new HelloUnlockException(Describe(result.Status), KindOf(result.Status));
 
         CryptographicBuffer.CopyToByteArray(result.Result, out var signature);
         return signature;
@@ -230,6 +232,18 @@ public sealed class HelloUnlock
         return result;
     }
 
+    /// <summary>
+    /// Classifies an unlock failure. Only <see cref="HelloFailureKind.CredentialGone"/> here —
+    /// a cancelled or password-preferred gesture is the user's choice, not a broken enrolment.
+    /// </summary>
+    private static HelloFailureKind KindOf(KeyCredentialStatus status) => status switch
+    {
+        KeyCredentialStatus.NotFound => HelloFailureKind.CredentialGone,
+        KeyCredentialStatus.UserCanceled => HelloFailureKind.Cancelled,
+        KeyCredentialStatus.UserPrefersPassword => HelloFailureKind.Cancelled,
+        _ => HelloFailureKind.Other,
+    };
+
     private static string Describe(KeyCredentialStatus status) => status switch
     {
         KeyCredentialStatus.NotFound =>
@@ -248,7 +262,25 @@ public sealed class HelloUnlock
     };
 }
 
+/// <summary>
+/// How a Hello unlock failed, so the shell can tell "the user cancelled" apart from "the stored key
+/// is gone and re-enrolling would fix it". The latter is common on hardware whose TPM re-provisions
+/// itself: each reset wipes the credential that <c>hello.bin</c> depends on, without touching the file.
+/// </summary>
+public enum HelloFailureKind
+{
+    Other,
+    Cancelled,
+    CredentialGone,     // the Hello credential no longer exists (NotFound) — a fresh enrol fixes it
+    TpmUnresponsive,    // the chip is not answering right now — re-enrolling would fail too
+    KeyMismatch,        // Hello signed, but the sealed key no longer matches this vault
+    Corrupt,            // hello.bin is unreadable
+}
+
 public sealed class HelloUnlockException : Exception
 {
-    public HelloUnlockException(string message) : base(message) { }
+    public HelloFailureKind Kind { get; }
+
+    public HelloUnlockException(string message, HelloFailureKind kind = HelloFailureKind.Other)
+        : base(message) => Kind = kind;
 }

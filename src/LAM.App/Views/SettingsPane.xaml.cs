@@ -77,6 +77,9 @@ public partial class SettingsPane : UserControl
                 SettingRowView.Toggle("launch league after sign-in", "presses play for you",
                     settings.LaunchGameAfterSignIn,
                     on => { settings.LaunchGameAfterSignIn = on; Save(); }),
+                SettingRowView.Toggle("minimize after sign-in", "drops to the taskbar once you're in",
+                    settings.MinimizeAfterSignIn,
+                    on => { settings.MinimizeAfterSignIn = on; Save(); }),
                 SettingRowView.Toggle("dark theme", "the accent lifts so it stays readable on dark",
                     settings.UseDarkTheme,
                     on =>

@@ -101,12 +101,26 @@ public sealed class AppSettings
     public bool LaunchGameAfterSignIn { get; set; } = true;
 
     /// <summary>
+    /// Drop the window to the taskbar once a sign-in succeeds, so it is out of the way without being
+    /// closed (closing would tear down the stealth chat proxy) or hidden to the tray. Off by default.
+    /// </summary>
+    public bool MinimizeAfterSignIn { get; set; }
+
+    /// <summary>
     /// Restore your saved League settings after each sign-in.
     ///
     /// Off by default because it writes into the game's own configuration. Losing somebody's
     /// keybinds would be far worse than not carrying them, so this is opted into deliberately.
     /// </summary>
     public bool CarryGameSettings { get; set; }
+
+    /// <summary>
+    /// The accounts grid's chosen sort, as an <c>AccountSort</c> ordinal, kept so a hand-arranged
+    /// "custom" order — and any other sort — survives a relaunch instead of resetting to last-used.
+    /// Stored as an int because the enum lives in the app layer, which this assembly cannot see.
+    /// 0 is the default (last used).
+    /// </summary>
+    public int AccountSortMode { get; set; }
 
     /// <summary>Seconds to wait for the Riot Client login form before giving up.</summary>
     public int LoginWindowTimeoutSeconds { get; set; } = 60;

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using LAM.App.Services;
 using LAM.App.ViewModels;
 using LAM.Core.Login;
@@ -336,6 +337,14 @@ public partial class MainWindow : Window
         var vault = _model.Vault;
         if (WindowState != WindowState.Minimized) return;
 
+        // The "minimize after sign-in" minimise is meant to sit on the taskbar with the vault still
+        // open, so it opts out of both branches below exactly once.
+        if (_minimizeToTaskbarPending)
+        {
+            _minimizeToTaskbarPending = false;
+            return;
+        }
+
         if (vault is { IsLocked: false } && vault.Settings.LockOnMinimize)
             LockVault(VaultLockReason.Requested);
 
@@ -358,6 +367,15 @@ public partial class MainWindow : Window
     private TrayIcon? _tray;
     private GlobalHotkey? _hotkey;
     private QuickSwapFlyout? _flyout;
+
+    // Set for the single programmatic minimise that "minimize after sign-in" performs, so that one
+    // minimise lands on the taskbar and leaves the vault unlocked — OnStateChanged reads and clears
+    // it to skip the hide-to-tray and lock-on-minimise branches that a manual minimise still runs.
+    private bool _minimizeToTaskbarPending;
+
+    // Set when a Hello unlock attempt failed because its stored key is gone (a TPM reset wipes it
+    // while hello.bin stays on disk). Read once after the master-password unlock to offer re-enrol.
+    private bool _helloCredentialLikelyGone;
 
     private void SetUpTray()
     {
@@ -572,6 +590,14 @@ public partial class MainWindow : Window
         }
         catch (HelloUnlockException ex)
         {
+            // A gone/mismatched/corrupt enrolment is fixable by re-enrolling; remember it so the
+            // master-password unlock that follows can offer that in one click. A cancelled gesture or
+            // an unresponsive TPM is not — re-enrolling the latter would just fail at the same step.
+            if (ex.Kind is HelloFailureKind.CredentialGone
+                        or HelloFailureKind.KeyMismatch
+                        or HelloFailureKind.Corrupt)
+                _helloCredentialLikelyGone = true;
+
             if (!silentOnCancel) ShowLockError(ex.Message);
         }
         catch (VaultAuthenticationException ex)
@@ -622,24 +648,36 @@ public partial class MainWindow : Window
 
     private async Task OfferHelloEnrolmentAsync(UnlockedVault vault)
     {
-        if (vault.Settings.WindowsHelloEnabled || _services.Hello.IsEnrolled) return;
+        // Re-enrol path: hello.bin is present but a Hello attempt just found its key gone (a TPM
+        // reset). This comes first — the gate below would otherwise read the stale file as "set up"
+        // and offer nothing, which is why a wiped credential looked like Hello was simply broken.
+        var reEnrol = _helloCredentialLikelyGone && _services.Hello.IsEnrolled;
+        _helloCredentialLikelyGone = false;
+
+        if (!reEnrol && (vault.Settings.WindowsHelloEnabled || _services.Hello.IsEnrolled)) return;
         if (!await HelloUnlock.IsAvailableAsync()) return;
 
         var answer = Dialog.Confirm(
             this,
             "Windows Hello",
-            "Unlock with Windows Hello from now on?\n\n" +
-            "Your master password keeps working — Hello is just a faster way in, and it never leaves this machine.",
-            "Enable Hello");
+            reEnrol
+                ? "Windows Hello lost its stored key — this happens when the PC's TPM security chip " +
+                  "resets. Your master password still works. Re-enable Hello so you can use it again?"
+                : "Unlock with Windows Hello from now on?\n\n" +
+                  "Your master password keeps working — Hello is just a faster way in, and it never leaves this machine.",
+            reEnrol ? "Re-enable Hello" : "Enable Hello");
 
         if (!answer) return;
 
         try
         {
+            // EnrollAsync requests the credential with ReplaceExisting, so a fresh key overwrites any
+            // dead one; hello.bin is only rewritten on success, so a cancelled re-enrol leaves the old
+            // file untouched and we simply offer again next time.
             await _services.Hello.EnrollAsync(vault);
             vault.Settings.WindowsHelloEnabled = true;
             vault.Save();
-            _model.Status = "Windows Hello enabled.";
+            _model.Status = reEnrol ? "Windows Hello re-enabled." : "Windows Hello enabled.";
         }
         catch (HelloUnlockException ex)
         {
@@ -897,6 +935,86 @@ public partial class MainWindow : Window
             : tile.Account.DisplayRiotId + " unpinned.";
     }
 
+    // ---- drag to reorder ---------------------------------------------------
+
+    private const string AccountDragFormat = "HextechManager.AccountTile";
+    private Point _cardDragStart;
+    private AccountTile? _cardDragTile;
+
+    /// <summary>
+    /// Arms a possible card drag. A press that lands on one of the card's buttons (sign in, favourite,
+    /// the menu) is left alone, so reordering never competes with the card's own controls — only a
+    /// press on the card body arms a drag, and only once it actually moves (see <see cref="OnCardDragMove"/>).
+    /// </summary>
+    private void OnCardDragButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: AccountTile tile } root
+            || StartedOnButton(e.OriginalSource as DependencyObject, root))
+        {
+            _cardDragTile = null;
+            return;
+        }
+
+        _cardDragStart = e.GetPosition(null);
+        _cardDragTile = tile;
+    }
+
+    /// <summary>Starts the drag once the pointer has moved past the system threshold.</summary>
+    private void OnCardDragMove(object sender, MouseEventArgs e)
+    {
+        if (_cardDragTile is null || e.LeftButton != MouseButtonState.Pressed) return;
+
+        var now = e.GetPosition(null);
+        if (Math.Abs(now.X - _cardDragStart.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(now.Y - _cardDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        var dragged = _cardDragTile;
+        _cardDragTile = null;
+
+        var source = (UIElement)sender;
+        source.Opacity = 0.4;   // a plain "this is the one moving" cue; no adorner needed
+        try
+        {
+            DragDrop.DoDragDrop(source, new DataObject(AccountDragFormat, dragged), DragDropEffects.Move);
+        }
+        finally
+        {
+            source.Opacity = 1.0;
+        }
+    }
+
+    private void OnCardDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(AccountDragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnCardDrop(object sender, DragEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: AccountTile target }) return;
+        if (e.Data.GetData(AccountDragFormat) is not AccountTile dragged) return;
+
+        _model.MoveAccount(dragged.Account, target.Account);
+        e.Handled = true;
+    }
+
+    /// <summary>True when the press landed on a button inside the card rather than on its body.</summary>
+    private static bool StartedOnButton(DependencyObject? source, DependencyObject cardRoot)
+    {
+        var node = source;
+        while (node is not null && node != cardRoot)
+        {
+            if (node is System.Windows.Controls.Primitives.ButtonBase) return true;
+
+            node = node is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node)
+                : LogicalTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
     // ---- signing in --------------------------------------------------------
 
     /// <summary>
@@ -1014,6 +1132,16 @@ public partial class MainWindow : Window
             _model.ApplyFilter();
 
             _model.EndBusy(result.Message);
+
+            // "minimize after sign-in": get out of the way once you're in. Taskbar, not tray, and the
+            // vault stays unlocked — the one-shot flag makes OnStateChanged skip hide/lock for this
+            // minimise. Never Close(): that would tear down the stealth chat proxy.
+            if (result.IsSuccess && vault.Settings.MinimizeAfterSignIn
+                && WindowState != WindowState.Minimized)
+            {
+                _minimizeToTaskbarPending = true;
+                WindowState = WindowState.Minimized;
+            }
 
             // The design's "you're in - glhf". Only when the window is out of the way: a notification
             // about the window you are already looking at is noise.

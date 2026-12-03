@@ -18,6 +18,7 @@ public enum AccountSort
     Level,
     Name,
     Region,
+    Manual,   // a user-arranged order; appended so the stored int values of the others never shift
 }
 
 /// <summary>State for the main window: locked or not, the visible accounts, and what is happening.</summary>
@@ -67,7 +68,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public AccountSort Sort
     {
         get => _sort;
-        set { if (_sort == value) return; _sort = value; OnPropertyChanged(); ApplyFilter(); }
+        set
+        {
+            if (_sort == value) return;
+            _sort = value;
+            PersistSort();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SortLabel));
+            ApplyFilter();
+        }
+    }
+
+    /// <summary>Remembers the chosen sort so a custom arrangement (or any sort) survives a relaunch.</summary>
+    private void PersistSort()
+    {
+        if (_vault is not { IsLocked: false }) return;
+        _vault.Settings.AccountSortMode = (int)_sort;
+        _vault.Save();
     }
 
     /// <summary>
@@ -82,21 +99,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
         AccountSort.Name => "NAME",
         AccountSort.Level => "LEVEL",
         AccountSort.Region => "REGION",
+        AccountSort.Manual => "CUSTOM",
         _ => "LAST USED",
     };
 
-    /// <summary>Advances the sort: last used -> rank -> name -> last used.</summary>
+    /// <summary>
+    /// Advances the sort: last used -> rank -> name -> custom -> last used. Custom is also set by
+    /// dragging a card; keeping it in the cycle lets a saved arrangement be returned to without
+    /// re-dragging. (The Sort setter already raises SortLabel and persists the choice.)
+    /// </summary>
     public void CycleSort()
-    {
-        Sort = _sort switch
+        => Sort = _sort switch
         {
             AccountSort.LastUsed => AccountSort.Rank,
             AccountSort.Rank => AccountSort.Name,
+            AccountSort.Name => AccountSort.Manual,
             _ => AccountSort.LastUsed,
         };
-
-        OnPropertyChanged(nameof(SortLabel));
-    }
 
     /// <summary>
     /// Which game the grid is showing.
@@ -244,8 +263,53 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public void SetVault(UnlockedVault? vault)
     {
         _vault = vault;
+
+        // Restore the sort the user left on — a hand-arranged "custom" order above all, which would
+        // otherwise be invisible because the grid reset to "last used" on every launch.
+        if (vault is { IsLocked: false })
+        {
+            var saved = vault.Settings.AccountSortMode;
+            _sort = Enum.IsDefined(typeof(AccountSort), saved) ? (AccountSort)saved : AccountSort.LastUsed;
+        }
+
         OnPropertyChanged(nameof(IsLocked));
         OnPropertyChanged(nameof(IsUnlocked));
+        OnPropertyChanged(nameof(Sort));
+        OnPropertyChanged(nameof(SortLabel));
+        ApplyFilter();
+    }
+
+    /// <summary>
+    /// Moves one account card to sit next to another, arranging the grid by hand. Reorders the stored
+    /// <see cref="VaultDocument.Accounts"/> list (which is the manual order), switches to the custom
+    /// sort so the change is visible, saves, and refreshes.
+    ///
+    /// Operates on the full list, so it is correct even when a search or region filter is hiding some
+    /// cards: the dragged account simply takes a position relative to the target within the whole list.
+    /// </summary>
+    public void MoveAccount(AccountEntry dragged, AccountEntry target)
+    {
+        if (_vault is not { IsLocked: false }) return;
+        if (ReferenceEquals(dragged, target)) return;
+
+        var list = _vault.Document.Accounts;
+        var from = list.IndexOf(dragged);
+        var to = list.IndexOf(target);
+        if (from < 0 || to < 0 || from == to) return;
+
+        // Dragging a card onto one further along drops it after that card; onto one before it, ahead
+        // of it — the direction a person expects from where they let go.
+        var forward = from < to;
+        list.RemoveAt(from);
+        var idx = list.IndexOf(target);
+        list.Insert(forward ? idx + 1 : idx, dragged);
+
+        _sort = AccountSort.Manual;
+        _vault.Settings.AccountSortMode = (int)AccountSort.Manual;
+        _vault.Save();
+
+        OnPropertyChanged(nameof(Sort));
+        OnPropertyChanged(nameof(SortLabel));
         ApplyFilter();
     }
 
@@ -304,10 +368,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         // Favourites first, then whatever sort is chosen. Pinning has to survive the sort or it is
         // not pinning — with dozens of accounts the two or three you actually play should never be
-        // somewhere down a scroll.
-        var ordered = Order(matches)
-            .OrderByDescending(a => a.IsFavourite)
-            .ToList();
+        // somewhere down a scroll. The one exception is a custom arrangement: there, where you put a
+        // card is where it stays, so the pin yields to your own order.
+        var ordered = _sort == AccountSort.Manual
+            ? Order(matches).ToList()
+            : Order(matches).OrderByDescending(a => a.IsFavourite).ToList();
 
         // Tiles are REUSED across filters, keyed by the account they wrap.
         //
@@ -367,6 +432,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         AccountSort.Region => accounts
             .OrderBy(a => a.Region, StringComparer.OrdinalIgnoreCase)
             .ThenBy(a => a.Label, StringComparer.CurrentCultureIgnoreCase),
+
+        // The order you arranged by hand: the stored Accounts-list order, which Search preserves.
+        AccountSort.Manual => accounts,
 
         // Most recently used first, with never-used last: with a large collection the one you want
         // next is nearly always one you used recently.

@@ -278,8 +278,16 @@
                                     <DataTemplate DataType="{x:Type vm:AccountTile}">
 
                                         <!-- The spec plate. 20px grid gap, and the 6px margin the
-                                             registration marks need to sit outside the frame. -->
-                                        <Grid Margin="0,0,20,20">
+                                             registration marks need to sit outside the frame.
+                                             Background is Transparent (not unset) so the whole card is
+                                             a hit-test target for drag-to-reorder; it adds no visible
+                                             fill, so the line-drawing look is unchanged. -->
+                                        <Grid Margin="0,0,20,20" Background="Transparent"
+                                              AllowDrop="True"
+                                              PreviewMouseLeftButtonDown="OnCardDragButtonDown"
+                                              PreviewMouseMove="OnCardDragMove"
+                                              DragOver="OnCardDragOver"
+                                              Drop="OnCardDrop">
                                             <!-- Transparent on purpose: a card is a line drawing, and a
                                                  surface fill is the one change that makes the whole
                                                  grid read as a stack of web panels instead. -->
