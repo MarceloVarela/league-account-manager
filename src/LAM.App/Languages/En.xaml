@@ -1,0 +1,84 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- Window chrome -->
+    <sys:String x:Key="Str_Minimise">Minimise</sys:String>
+    <sys:String x:Key="Str_Maximise">Maximise</sys:String>
+    <sys:String x:Key="Str_Close">Close</sys:String>
+    <sys:String x:Key="Str_LanguageButton">EN</sys:String>
+    <sys:String x:Key="Str_LanguageTooltip">Switch language (EN / PT)</sys:String>
+
+    <!-- Nav tabs & top bar -->
+    <sys:String x:Key="Str_TabAccounts">ACCOUNTS</sys:String>
+    <sys:String x:Key="Str_TabFleet">FLEET</sys:String>
+    <sys:String x:Key="Str_TabLoot">LOOT</sys:String>
+    <sys:String x:Key="Str_TabSettings">SETTINGS</sys:String>
+    <sys:String x:Key="Str_RefreshRanks">REFRESH RANKS</sys:String>
+    <sys:String x:Key="Str_VaultOpen">VAULT OPEN</sys:String>
+    <sys:String x:Key="Str_Lock">LOCK</sys:String>
+
+    <!-- Accounts toolbar -->
+    <sys:String x:Key="Str_SearchTooltip">Search name, tagline, region, tags or rank</sys:String>
+    <sys:String x:Key="Str_SearchPlaceholder">filter by name, region, tag…</sys:String>
+    <sys:String x:Key="Str_FilterAll">ALL</sys:String>
+    <sys:String x:Key="Str_Sort">SORT</sys:String>
+    <sys:String x:Key="Str_SortTooltip">Cycle: last used → rank → name</sys:String>
+    <sys:String x:Key="Str_RegionTooltip">Filter by region</sys:String>
+    <sys:String x:Key="Str_AddAccountBtn">+ ADD ACCOUNT</sys:String>
+
+    <!-- Add account tile -->
+    <sys:String x:Key="Str_AddAccountTile">ADD ACCOUNT</sys:String>
+    <sys:String x:Key="Str_AddAccountHint">or pull the one that's logged in</sys:String>
+
+    <!-- Account card -->
+    <sys:String x:Key="Str_CardChampsSkins">CHAMPS/SKINS</sys:String>
+    <sys:String x:Key="Str_CardLoot">LOOT</sys:String>
+    <sys:String x:Key="Str_CardHonor">HONOR</sys:String>
+    <sys:String x:Key="Str_CardSynced">SYNCED</sys:String>
+    <sys:String x:Key="Str_CardInstant">INSTANT</sys:String>
+    <sys:String x:Key="Str_CardDismissWarning">Stop showing this on the card</sys:String>
+
+    <!-- Lock screen -->
+    <sys:String x:Key="Str_VaultLocked">VAULT LOCKED</sys:String>
+    <sys:String x:Key="Str_MasterPassword">master password</sys:String>
+    <sys:String x:Key="Str_ConfirmPassword">confirm</sys:String>
+    <sys:String x:Key="Str_UnlockVault">UNLOCK THE VAULT</sys:String>
+    <sys:String x:Key="Str_Or">OR</sys:String>
+
+    <!-- Busy overlay -->
+    <sys:String x:Key="Str_DoNotTouchKeyboard">DO NOT TOUCH THE KEYBOARD WHILE THIS TYPES</sys:String>
+    <sys:String x:Key="Str_Cancel">CANCEL</sys:String>
+
+    <!-- Fleet / Overview pane -->
+    <sys:String x:Key="Str_FleetTitle">Overview</sys:String>
+    <sys:String x:Key="Str_FleetFindSkin">Find a skin</sys:String>
+    <sys:String x:Key="Str_FleetFindSkinDesc">Search every account at once. Accounts that have never been signed into are left out of both columns — they cannot say what they own, and guessing would send you to buy something twice.</sys:String>
+    <sys:String x:Key="Str_FleetSkinSearchTip">Search by skin name, e.g. Elementalist Lux</sys:String>
+    <sys:String x:Key="Str_FleetLegacy">LEGACY</sys:String>
+    <sys:String x:Key="Str_FleetPortfolio">Summary</sys:String>
+    <sys:String x:Key="Str_FleetRpNote">RP figures are what these skins are priced at today, totalled up. That is not what was paid, and it is emphatically not what an account is worth — accounts are not transferable, and this tool takes no view on that.</sys:String>
+    <sys:String x:Key="Str_FleetTools">Tools</sys:String>
+    <sys:String x:Key="Str_FleetExport">Export</sys:String>
+    <sys:String x:Key="Str_FleetExportDesc">Writes a spreadsheet of every account: names, regions, ranks, counts and dates. Never passwords, sessions or recovery secrets - not as an option.</sys:String>
+    <sys:String x:Key="Str_FleetExportBtn">Export accounts to CSV...</sys:String>
+    <sys:String x:Key="Str_FleetRepair">Repair the Riot client</sys:String>
+    <sys:String x:Key="Str_FleetRepairDesc">For when the client has got itself stuck. Vanguard is never touched - it is a kernel anti-cheat, and interfering with it is what gets tools flagged.</sys:String>
+    <sys:String x:Key="Str_FleetCloseClients">Close clients</sys:String>
+    <sys:String x:Key="Str_FleetClearLockfiles">Clear stale lockfiles</sys:String>
+    <sys:String x:Key="Str_FleetClearCache">Clear browser cache</sys:String>
+
+    <!-- Loot pane -->
+    <sys:String x:Key="Str_LootItem">ITEM</sys:String>
+    <sys:String x:Key="Str_LootType">TYPE</sys:String>
+    <sys:String x:Key="Str_LootAccount">ACCOUNT</sys:String>
+    <sys:String x:Key="Str_LootQty">QTY</sys:String>
+    <sys:String x:Key="Str_LootDisenchants">DISENCHANTS</sys:String>
+
+    <!-- Quick swap flyout -->
+    <sys:String x:Key="Str_QuickSwapTitle">QUICK SWAP</sys:String>
+    <sys:String x:Key="Str_QuickSwapOpen">OPEN MANAGER</sys:String>
+    <sys:String x:Key="Str_QuickSwapLock">LOCK VAULT</sys:String>
+    <sys:String x:Key="Str_QuickSwapFilter">type + Enter, or 1–9…</sys:String>
+
+</ResourceDictionary>

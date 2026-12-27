@@ -31,7 +31,7 @@ public partial class Dialog : Window
     {
         owner ??= Application.Current?.MainWindow;
 
-        if (owner is null || !owner.IsLoaded)
+        if (owner is null || !owner.IsLoaded || !owner.IsVisible)
         {
             // No window to own or centre on. The OS box is the wrong look, but it is reachable.
             var fallback = MessageBox.Show(

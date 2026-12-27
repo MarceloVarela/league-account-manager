@@ -656,6 +656,23 @@ public class FakeFriendTests
         Assert.DoesNotContain("& <them>", body);
     }
 
+    [Fact]
+    public void Replies_are_stamped_after_the_incoming_client_message_even_with_clock_skew()
+    {
+        var futureMs = DateTimeOffset.UtcNow.AddSeconds(30).ToUnixTimeMilliseconds();
+        var incoming = $"<message id='{futureMs}:1' to='x' type='chat'><body>offline</body></message>";
+
+        var replyXml = new FakeFriend().Say("Agora você está aparecendo como: offline.", incoming);
+        var element = XElement.Parse(replyXml);
+
+        Assert.True(FakeFriend.TryExtractTimestampMs(replyXml, out var replyMs));
+        Assert.True(replyMs > futureMs, "Reply timestamp must sort strictly after the user's message.");
+
+        var expectedStamp = DateTimeOffset.FromUnixTimeMilliseconds(replyMs)
+            .ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(expectedStamp, element.Attribute("stamp")?.Value);
+    }
+
     [Theory]
     [InlineData("offline", StealthCommand.Offline)]
     [InlineData("  Offline  ", StealthCommand.Offline)]

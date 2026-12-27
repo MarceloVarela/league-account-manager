@@ -158,7 +158,7 @@
                         <DataTrigger Binding="{Binding}" Value="False">
                             <!-- A loss is a short stub, so the row's silhouette alone reads as form. -->
                             <Setter Property="Height" Value="6" />
-                            <Setter Property="Background" Value="{DynamicResource WarnFg}" />
+                            <Setter Property="Background" Value="{DynamicResource FormLoss}" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>

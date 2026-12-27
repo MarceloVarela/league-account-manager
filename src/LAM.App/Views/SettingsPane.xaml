@@ -15,20 +15,10 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Margin="0,0,14,0">
-                        <!--
-                            The dim-when-disabled step is a trigger over DynamicResource, not a brush
-                            resolved in C#. A one-shot Resources[...] lookup is a StaticResource in
-                            disguise: it captures the palette that was live when the row was built and
-                            never updates, so toggling the theme from this very pane left every label
-                            painted in the outgoing palette's ink.
-                        -->
                         <TextBlock Text="{Binding Label}" FontSize="13.5" FontWeight="Medium"
                                    FontFamily="{StaticResource BodyFont}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
-                                    <!-- In the Style, NOT on the element: an attribute is a local
-                                         value and outranks the trigger below, so writing
-                                         Foreground="..." up there silently disabled the dim. -->
                                     <Setter Property="Foreground" Value="{DynamicResource Ink}" />
 
                                     <Style.Triggers>
@@ -56,15 +46,40 @@
 
                     <Button Grid.Column="1" Content="{Binding ActionLabel}" MinHeight="26"
                             Padding="12,0" FontSize="12" VerticalAlignment="Center"
+                            IsEnabled="{Binding IsEnabled}"
+                            ToolTip="{Binding Tip}"
                             Command="{Binding Action}"
                             Visibility="{Binding IsAction, Converter={StaticResource BoolToVis}}" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                Visibility="{Binding IsDoubleAction, Converter={StaticResource BoolToVis}}">
+                        <Button Content="{Binding ActionLabel}" MinHeight="26"
+                                Padding="10,0" FontSize="12" Margin="0,0,6,0"
+                                IsEnabled="{Binding IsEnabled}"
+                                Command="{Binding Action}" />
+                        <Button Content="{Binding SecondaryActionLabel}" MinHeight="26"
+                                Padding="10,0" FontSize="12"
+                                IsEnabled="{Binding SecondaryEnabled}"
+                                Command="{Binding SecondaryAction}"
+                                Visibility="{Binding HasSecondaryAction, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+
+                    <TextBox Grid.Column="1" Text="{Binding NumberText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             Width="66" MinHeight="26" Padding="6,2"
+                             VerticalAlignment="Center" VerticalContentAlignment="Center"
+                             HorizontalContentAlignment="Center"
+                             FontFamily="{StaticResource MonoFont}" FontSize="12"
+                             IsEnabled="{Binding IsEnabled}"
+                             LostFocus="OnNumberBoxLostFocus"
+                             KeyDown="OnNumberBoxKeyDown"
+                             Visibility="{Binding IsNumber, Converter={StaticResource BoolToVis}}" />
                 </Grid>
             </Border>
         </DataTemplate>
 
         <!-- One framed group panel with a hatched header band. -->
         <DataTemplate x:Key="SettingGroup">
-            <Grid Margin="6,6,26,26">
+            <Grid Margin="6,6,14,22">
                 <Border Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}"
                         BorderThickness="1">
                     <DockPanel>
@@ -92,15 +107,105 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="22">
-            <ItemsControl x:Name="Groups" ItemTemplate="{StaticResource SettingGroup}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <UniformGrid Columns="2" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-            </ItemsControl>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-            <TextBlock x:Name="StatusText" Style="{StaticResource Mono}" Margin="6,4,0,0"
+                <!-- Left column: Vault & Security, Data & Backup, Client -->
+                <StackPanel Grid.Column="0">
+                    <ItemsControl x:Name="LeftGroups" ItemTemplate="{StaticResource SettingGroup}" />
+                </StackPanel>
+
+                <!-- Right column: App & Login, Stealth, Riot API Key -->
+                <StackPanel Grid.Column="2">
+                    <ItemsControl x:Name="RightGroups" ItemTemplate="{StaticResource SettingGroup}" />
+
+                    <!-- Inline Riot API Key card (replaces the old Advanced tab) -->
+                    <Grid Margin="6,6,14,22">
+                        <Border Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}"
+                                BorderThickness="1">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Top" Background="{DynamicResource RaisedSurface}"
+                                        BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1"
+                                        Padding="14,10">
+                                    <TextBlock x:Name="ApiSectionTitle" FontFamily="{StaticResource HeadingFont}"
+                                               FontWeight="SemiBold" FontSize="17" />
+                                </Border>
+                                <StackPanel Margin="14,12">
+                                    <TextBlock x:Name="ApiSectionNote" Style="{StaticResource Mono}"
+                                               TextWrapping="Wrap" Margin="0,0,0,10" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <PasswordBox x:Name="ApiKeyBox" Grid.Column="0" MinHeight="28"
+                                                     VerticalContentAlignment="Center" />
+                                        <Button x:Name="SaveKeyButton" Grid.Column="1" MinHeight="28"
+                                                Padding="10,0" FontSize="12" Margin="8,0,0,0"
+                                                Click="OnSaveApiKey" />
+                                        <Button x:Name="TestKeyButton" Grid.Column="2" MinHeight="28"
+                                                Padding="10,0" FontSize="12" Margin="6,0,0,0"
+                                                Click="OnTestApiKey" />
+                                        <Button x:Name="ClearKeyButton" Grid.Column="3" MinHeight="28"
+                                                Padding="10,0" FontSize="12" Margin="6,0,0,0"
+                                                Click="OnClearApiKey" />
+                                    </Grid>
+                                    <TextBlock x:Name="KeyTestResult" Style="{StaticResource Mono}"
+                                               TextWrapping="Wrap" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Path Style="{StaticResource RegistrationMark}" HorizontalAlignment="Left"
+                              VerticalAlignment="Top" Margin="-6,-6,0,0" />
+                        <Path Style="{StaticResource RegistrationMark}" HorizontalAlignment="Right"
+                              VerticalAlignment="Top" Margin="0,-6,-6,0" />
+                        <Path Style="{StaticResource RegistrationMark}" HorizontalAlignment="Left"
+                              VerticalAlignment="Bottom" Margin="-6,0,0,-6" />
+                        <Path Style="{StaticResource RegistrationMark}" HorizontalAlignment="Right"
+                              VerticalAlignment="Bottom" Margin="0,0,-6,-6" />
+                    </Grid>
+                </StackPanel>
+            </Grid>
+
+            <!-- Full-width Diagnostics card (replaces the old Advanced Diagnostics tab) -->
+            <Grid Margin="6,2,14,18">
+                <Border Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}"
+                        BorderThickness="1">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" Background="{DynamicResource RaisedSurface}"
+                                BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1"
+                                Padding="14,10">
+                            <Grid>
+                                <TextBlock x:Name="DiagnosticsTitle" FontFamily="{StaticResource HeadingFont}"
+                                           FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
+                                <Button x:Name="RecheckButton" HorizontalAlignment="Right" MinHeight="26"
+                                        Padding="12,0" FontSize="12" Click="OnRefreshDiagnostics" />
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="DiagnosticsText" FontFamily="Consolas" FontSize="12"
+                                   Foreground="{DynamicResource Ink}"
+                                   TextWrapping="Wrap" LineHeight="19" Margin="14,12" />
+                    </DockPanel>
+                </Border>
+
+                <Path Style="{StaticResource RegistrationMark}" HorizontalAlignment="Left"
+                      VerticalAlignment="Top" Margin="-6,-6,0,0" />
+                <Path Style="{StaticResource RegistrationMark}" HorizontalAlignment="Right"
+                      VerticalAlignment="Top" Margin="0,-6,-6,0" />
+                <Path Style="{StaticResource RegistrationMark}" HorizontalAlignment="Left"
+                      VerticalAlignment="Bottom" Margin="-6,0,0,-6" />
+                <Path Style="{StaticResource RegistrationMark}" HorizontalAlignment="Right"
+                      VerticalAlignment="Bottom" Margin="0,0,-6,-6" />
+            </Grid>
+
+            <TextBlock x:Name="StatusText" Style="{StaticResource Mono}" Margin="6,0,0,8"
                        TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>

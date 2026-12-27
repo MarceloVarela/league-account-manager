@@ -1,0 +1,84 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- Window chrome -->
+    <sys:String x:Key="Str_Minimise">Minimizar</sys:String>
+    <sys:String x:Key="Str_Maximise">Maximizar</sys:String>
+    <sys:String x:Key="Str_Close">Fechar</sys:String>
+    <sys:String x:Key="Str_LanguageButton">PT</sys:String>
+    <sys:String x:Key="Str_LanguageTooltip">Trocar idioma (EN / PT)</sys:String>
+
+    <!-- Nav tabs & top bar -->
+    <sys:String x:Key="Str_TabAccounts">CONTAS</sys:String>
+    <sys:String x:Key="Str_TabFleet">VISÃO GERAL</sys:String>
+    <sys:String x:Key="Str_TabLoot">ESPÓLIOS</sys:String>
+    <sys:String x:Key="Str_TabSettings">CONFIGURAÇÕES</sys:String>
+    <sys:String x:Key="Str_RefreshRanks">ATUALIZAR ELOS</sys:String>
+    <sys:String x:Key="Str_VaultOpen">COFRE ABERTO</sys:String>
+    <sys:String x:Key="Str_Lock">TRANCAR</sys:String>
+
+    <!-- Accounts toolbar -->
+    <sys:String x:Key="Str_SearchTooltip">Buscar por nome, tag, região ou elo</sys:String>
+    <sys:String x:Key="Str_SearchPlaceholder">filtrar por nome, região, tag…</sys:String>
+    <sys:String x:Key="Str_FilterAll">TODAS</sys:String>
+    <sys:String x:Key="Str_Sort">ORDENAR</sys:String>
+    <sys:String x:Key="Str_SortTooltip">Alternar: última usada → elo → nome</sys:String>
+    <sys:String x:Key="Str_RegionTooltip">Filtrar por região</sys:String>
+    <sys:String x:Key="Str_AddAccountBtn">+ ADICIONAR CONTA</sys:String>
+
+    <!-- Add account tile -->
+    <sys:String x:Key="Str_AddAccountTile">ADICIONAR CONTA</sys:String>
+    <sys:String x:Key="Str_AddAccountHint">ou puxar a que está aberta</sys:String>
+
+    <!-- Account card -->
+    <sys:String x:Key="Str_CardChampsSkins">CAMPEÕES/SKINS</sys:String>
+    <sys:String x:Key="Str_CardLoot">ESPÓLIOS</sys:String>
+    <sys:String x:Key="Str_CardHonor">HONRA</sys:String>
+    <sys:String x:Key="Str_CardSynced">ATUALIZADO</sys:String>
+    <sys:String x:Key="Str_CardInstant">DIRETO</sys:String>
+    <sys:String x:Key="Str_CardDismissWarning">Ocultar este aviso no cartão</sys:String>
+
+    <!-- Lock screen -->
+    <sys:String x:Key="Str_VaultLocked">COFRE TRANCADO</sys:String>
+    <sys:String x:Key="Str_MasterPassword">senha mestra</sys:String>
+    <sys:String x:Key="Str_ConfirmPassword">confirmar</sys:String>
+    <sys:String x:Key="Str_UnlockVault">DESBLOQUEAR COFRE</sys:String>
+    <sys:String x:Key="Str_Or">OU</sys:String>
+
+    <!-- Busy overlay -->
+    <sys:String x:Key="Str_DoNotTouchKeyboard">NÃO TOQUE NO TECLADO ENQUANTO ESTIVER DIGITANDO</sys:String>
+    <sys:String x:Key="Str_Cancel">CANCELAR</sys:String>
+
+    <!-- Fleet / Overview pane -->
+    <sys:String x:Key="Str_FleetTitle">Visão geral</sys:String>
+    <sys:String x:Key="Str_FleetFindSkin">Buscar skin</sys:String>
+    <sys:String x:Key="Str_FleetFindSkinDesc">Pesquise em todas as contas ao mesmo tempo. Contas que nunca foram abertas ficam de fora das duas colunas para evitar resultados errados.</sys:String>
+    <sys:String x:Key="Str_FleetSkinSearchTip">Buscar pelo nome da skin, ex.: Lux Elementalista</sys:String>
+    <sys:String x:Key="Str_FleetLegacy">LEGADO</sys:String>
+    <sys:String x:Key="Str_FleetPortfolio">Resumo</sys:String>
+    <sys:String x:Key="Str_FleetRpNote">Os valores em RP somam apenas o preço de tabela atual das skins. Isso não representa o valor pago nem o valor da conta.</sys:String>
+    <sys:String x:Key="Str_FleetTools">Ferramentas</sys:String>
+    <sys:String x:Key="Str_FleetExport">Exportar</sys:String>
+    <sys:String x:Key="Str_FleetExportDesc">Gera uma planilha com nomes, regiões, elos, quantidades e datas de todas as contas. Nunca inclui senhas, sessões ou códigos de recuperação.</sys:String>
+    <sys:String x:Key="Str_FleetExportBtn">Exportar contas para CSV...</sys:String>
+    <sys:String x:Key="Str_FleetRepair">Reparar cliente da Riot</sys:String>
+    <sys:String x:Key="Str_FleetRepairDesc">Útil quando o cliente trava ao abrir. O Vanguard nunca é tocado.</sys:String>
+    <sys:String x:Key="Str_FleetCloseClients">Fechar clientes</sys:String>
+    <sys:String x:Key="Str_FleetClearLockfiles">Limpar travas antigas</sys:String>
+    <sys:String x:Key="Str_FleetClearCache">Limpar cache do navegador</sys:String>
+
+    <!-- Loot pane -->
+    <sys:String x:Key="Str_LootItem">ITEM</sys:String>
+    <sys:String x:Key="Str_LootType">TIPO</sys:String>
+    <sys:String x:Key="Str_LootAccount">CONTA</sys:String>
+    <sys:String x:Key="Str_LootQty">QTD</sys:String>
+    <sys:String x:Key="Str_LootDisenchants">DESENCANTAR</sys:String>
+
+    <!-- Quick swap flyout -->
+    <sys:String x:Key="Str_QuickSwapTitle">TROCA RÁPIDA</sys:String>
+    <sys:String x:Key="Str_QuickSwapOpen">ABRIR GERENCIADOR</sys:String>
+    <sys:String x:Key="Str_QuickSwapLock">TRANCAR COFRE</sys:String>
+    <sys:String x:Key="Str_QuickSwapFilter">digite + Enter, ou 1–9…</sys:String>
+
+</ResourceDictionary>

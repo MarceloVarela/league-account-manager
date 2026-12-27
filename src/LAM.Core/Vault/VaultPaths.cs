@@ -14,6 +14,7 @@ public sealed class VaultPaths
     public string Root { get; }
     public string VaultFile => Path.Combine(Root, "vault.dat");
     public string HelloFile => Path.Combine(Root, "hello.bin");
+    public string AutoUnlockFile => Path.Combine(Root, "autounlock.bin");
     public string BackupDirectory { get; }
 
     /// <summary>Safety copies of Riot config files taken before we first modify them.</summary>

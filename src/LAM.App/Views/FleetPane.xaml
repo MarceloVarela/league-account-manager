@@ -10,7 +10,7 @@
         <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}"
                 BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="18,14">
             <StackPanel>
-                <TextBlock Text="Fleet" Style="{StaticResource Heading}" />
+                <TextBlock Text="{DynamicResource Str_FleetTitle}" Style="{StaticResource Heading}" />
                 <TextBlock x:Name="HeadlineText" Style="{StaticResource Muted}" Margin="0,3,0,0"
                            TextWrapping="Wrap" />
             </StackPanel>
@@ -24,14 +24,14 @@
         <TabControl Margin="14" Background="Transparent" BorderBrush="{DynamicResource Divider}">
 
             <!-- ============ FIND A SKIN ============ -->
-            <TabItem Header="Find a skin">
+            <TabItem Header="{DynamicResource Str_FleetFindSkin}">
                 <DockPanel Margin="14">
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                         <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Search every account at once. Accounts that have never been signed into are left out of both columns — they cannot say what they own, and guessing would send you to buy something twice." />
+                                   Text="{DynamicResource Str_FleetFindSkinDesc}" />
                         <TextBox x:Name="SkinSearch" Width="340" HorizontalAlignment="Left"
                                  TextChanged="OnSearchChanged"
-                                 ToolTip="Search by skin name, e.g. Elementalist Lux" />
+                                 ToolTip="{DynamicResource Str_FleetSkinSearchTip}" />
                     </StackPanel>
 
                     <ListBox x:Name="ResultsList" Background="Transparent" BorderThickness="0"
@@ -63,7 +63,7 @@
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" />
                                             <TextBlock Text="{Binding ChampionAndPrice}" Style="{StaticResource Muted}"
                                                        FontSize="11" Margin="10,2,0,0" />
-                                            <TextBlock Text="LEGACY" FontSize="11" FontWeight="SemiBold"
+                                            <TextBlock Text="{DynamicResource Str_FleetLegacy}" FontSize="11" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource WarnFg}" Margin="10,2,0,0"
                                                        Visibility="{Binding IsLegacy, Converter={StaticResource BoolToVis}}" />
                                         </DockPanel>
@@ -81,41 +81,41 @@
             </TabItem>
 
             <!-- ============ PORTFOLIO ============ -->
-            <TabItem Header="Portfolio">
+            <TabItem Header="{DynamicResource Str_FleetPortfolio}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="18">
                         <TextBlock x:Name="PortfolioText" FontFamily="Consolas" FontSize="12.5"
                                    LineHeight="20" TextWrapping="Wrap" />
                         <Border Background="{DynamicResource AccentTint100}" Padding="12" Margin="0,14,0,0">
                             <TextBlock TextWrapping="Wrap" Style="{StaticResource Muted}"
-                                       Text="RP figures are what these skins are priced at today, totalled up. That is not what was paid, and it is emphatically not what an account is worth — accounts are not transferable, and this tool takes no view on that." />
+                                       Text="{DynamicResource Str_FleetRpNote}" />
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
 
             <!-- ============ TOOLS ============ -->
-            <TabItem Header="Tools">
+            <TabItem Header="{DynamicResource Str_FleetTools}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="18">
-                        <TextBlock Text="Export" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,6" />
+                        <TextBlock Text="{DynamicResource Str_FleetExport}" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,6" />
                         <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Writes a spreadsheet of every account: names, regions, ranks, counts and dates. Never passwords, sessions or recovery secrets - not as an option." />
-                        <Button Content="Export fleet to CSV..." Click="OnExportCsv" HorizontalAlignment="Left"
+                                   Text="{DynamicResource Str_FleetExportDesc}" />
+                        <Button Content="{DynamicResource Str_FleetExportBtn}" Click="OnExportCsv" HorizontalAlignment="Left"
                                 MinWidth="170" />
 
-                        <TextBlock Text="Repair the Riot client" FontWeight="SemiBold" FontSize="13"
+                        <TextBlock Text="{DynamicResource Str_FleetRepair}" FontWeight="SemiBold" FontSize="13"
                                    Margin="0,22,0,6" />
                         <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="For when the client has got itself stuck. Vanguard is never touched - it is a kernel anti-cheat, and interfering with it is what gets tools flagged." />
+                                   Text="{DynamicResource Str_FleetRepairDesc}" />
                         <TextBlock x:Name="RepairStateText" Style="{StaticResource Muted}" TextWrapping="Wrap"
                                    Margin="0,0,0,10" FontFamily="Consolas" FontSize="12" />
 
                         <StackPanel Orientation="Horizontal">
-                            <Button Content="Close clients" Click="OnCloseClients" MinWidth="130" Margin="0,0,8,0" />
-                            <Button Content="Clear stale lockfiles" Click="OnClearLockfiles" MinWidth="160"
+                            <Button Content="{DynamicResource Str_FleetCloseClients}" Click="OnCloseClients" MinWidth="130" Margin="0,0,8,0" />
+                            <Button Content="{DynamicResource Str_FleetClearLockfiles}" Click="OnClearLockfiles" MinWidth="160"
                                     Margin="0,0,8,0" />
-                            <Button Content="Clear browser cache" Click="OnClearCache" MinWidth="160" />
+                            <Button Content="{DynamicResource Str_FleetClearCache}" Click="OnClearCache" MinWidth="160" />
                         </StackPanel>
 
                         <TextBlock Text="Folders" FontWeight="SemiBold" FontSize="13" Margin="0,22,0,6" />

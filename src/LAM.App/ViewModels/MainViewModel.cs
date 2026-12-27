@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using LAM.App.Services;
 using LAM.Core.Model;
 using LAM.Core.Riot;
 using LAM.Core.Vault;
@@ -95,13 +96,20 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// </summary>
     public string SortLabel => _sort switch
     {
-        AccountSort.Rank => "RANK",
-        AccountSort.Name => "NAME",
-        AccountSort.Level => "LEVEL",
-        AccountSort.Region => "REGION",
-        AccountSort.Manual => "CUSTOM",
-        _ => "LAST USED",
+        AccountSort.Rank => LanguageSwitcher.T("RANK", "ELO"),
+        AccountSort.Name => LanguageSwitcher.T("NAME", "NOME"),
+        AccountSort.Level => LanguageSwitcher.T("LEVEL", "NÍVEL"),
+        AccountSort.Region => LanguageSwitcher.T("REGION", "REGIÃO"),
+        AccountSort.Manual => LanguageSwitcher.T("CUSTOM", "MANUAL"),
+        _ => LanguageSwitcher.T("LAST USED", "ÚLTIMA USADA"),
     };
+
+    public void NotifyLanguageChanged()
+    {
+        OnPropertyChanged(nameof(SortLabel));
+        OnPropertyChanged(nameof(AccountCountText));
+        foreach (var tile in _tiles.Values) tile.Refresh();
+    }
 
     /// <summary>
     /// Advances the sort: last used -> rank -> name -> custom -> last used. Custom is also set by

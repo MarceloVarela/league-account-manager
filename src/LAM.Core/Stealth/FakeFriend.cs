@@ -41,6 +41,7 @@ public sealed class FakeFriend
     private const string RosterOpen = "<query xmlns='jabber:iq:riotgames:roster'>";
 
     private bool _inserted;
+    private long _lastStampMs;
 
     /// <summary>Whether the friend is in the roster yet. Nothing may be sent to it before it is.</summary>
     public bool IsPresent => _inserted;
@@ -95,16 +96,65 @@ public sealed class FakeFriend
                + "</presence>";
     }
 
-    /// <summary>A message that appears in that friend's chat window.</summary>
-    public string Say(string text)
+    /// <summary>
+    /// A message that appears in that friend's chat window.
+    ///
+    /// When replying to a user command, pass the incoming <paramref name="replyToStanza"/> so we
+    /// anchor the reply timestamp to the client's own Riot-synced clock (carried in its
+    /// <c>id="&lt;unix_ms&gt;:n"</c> attribute). Without that, even a few seconds of clock drift
+    /// between Windows and Riot's chat server makes every bot reply sort above the user's messages.
+    /// </summary>
+    public string Say(string text, string? replyToStanza = null)
     {
-        // A second ahead, deliberately: the client orders the chat log by this stamp, and a message
-        // stamped in the past can be sorted above existing history or dropped outright.
-        var stamp = DateTime.UtcNow.AddSeconds(1).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var replyMs = nowMs;
 
-        return "<message from='" + Jid + Resource + "' stamp='" + stamp + "' id='hx-"
-               + Guid.NewGuid().ToString("N")[..8] + "' type='chat'>"
+        if (replyToStanza is not null && TryExtractTimestampMs(replyToStanza, out var clientMs))
+        {
+            replyMs = Math.Max(replyMs, clientMs + 50);
+        }
+        else if (replyToStanza is null)
+        {
+            // Greeting: keep at current time so it sits cleanly at the top of the conversation.
+            replyMs = nowMs;
+        }
+
+        if (replyMs <= _lastStampMs)
+            replyMs = _lastStampMs + 10;
+
+        _lastStampMs = replyMs;
+
+        var stamp = DateTimeOffset.FromUnixTimeMilliseconds(replyMs)
+            .ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+
+        return "<message from='" + Jid + Resource + "' stamp='" + stamp + "' id='"
+               + replyMs.ToString(CultureInfo.InvariantCulture) + ":1' type='chat'>"
                + "<body>" + Escape(text) + "</body></message>";
+    }
+
+    /// <summary>
+    /// Extracts the Unix-millisecond timestamp Riot's client puts at the start of an outgoing
+    /// message's <c>id</c> attribute (for example <c>id="1798412279282:1"</c>).
+    /// </summary>
+    public static bool TryExtractTimestampMs(string stanza, out long timestampMs)
+    {
+        timestampMs = 0;
+        try
+        {
+            var id = XElement.Parse(stanza).Attribute("id")?.Value;
+            if (string.IsNullOrWhiteSpace(id)) return false;
+
+            var colon = id.IndexOf(':');
+            var prefix = colon > 0 ? id[..colon] : id;
+
+            // Sanity range: Unix ms after year 2020.
+            return long.TryParse(prefix, NumberStyles.Integer, CultureInfo.InvariantCulture, out timestampMs)
+                   && timestampMs >= 1_577_836_800_000L;
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Whether a stanza is addressed to the friend, and so must never reach Riot.</summary>
@@ -143,10 +193,10 @@ public sealed class FakeFriend
         return text.ToLowerInvariant() switch
         {
             "offline" => StealthCommand.Offline,
-            "mobile" => StealthCommand.Mobile,
+            "mobile" or "celular" => StealthCommand.Mobile,
             "online" => StealthCommand.Online,
             "status" => StealthCommand.Status,
-            "help" or "?" => StealthCommand.Help,
+            "help" or "ajuda" or "?" => StealthCommand.Help,
             _ => StealthCommand.Unknown,
         };
     }

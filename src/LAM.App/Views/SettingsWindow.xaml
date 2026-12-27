@@ -17,6 +17,10 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="16">
 
+                        <CheckBox x:Name="RequireMasterPasswordBox" Content="Require master password on startup" Margin="0,0,0,4" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="22,0,0,14" TextWrapping="Wrap"
+                                   Text="Turn off to open straight into your accounts on this Windows user without typing the master password. Your vault stays encrypted on disk." />
+
                         <Label Content="Lock after this many minutes idle" />
                         <TextBox x:Name="AutoLockBox" Width="90" HorizontalAlignment="Left" />
                         <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,14"
@@ -70,6 +74,10 @@
                         <CheckBox x:Name="LaunchGameBox" Content="Start League after signing in" />
                         <TextBlock Style="{StaticResource Muted}" Margin="22,2,0,14" TextWrapping="Wrap"
                                    Text="Presses Play once you are signed in. Also how the app reads each account's Riot ID, rank and level — those come from the League client, which only exists once the game is launched." />
+
+                        <CheckBox x:Name="CloseRiotClientBox" Content="Close Riot Client window after League opens" />
+                        <TextBlock Style="{StaticResource Muted}" Margin="22,2,0,14" TextWrapping="Wrap"
+                                   Text="Closes only the Riot Client window once the League client appears, without touching the game or background services." />
 
                         <Label Content="Seconds to wait for the Riot Client" />
                         <TextBox x:Name="TimeoutBox" Width="90" HorizontalAlignment="Left" />

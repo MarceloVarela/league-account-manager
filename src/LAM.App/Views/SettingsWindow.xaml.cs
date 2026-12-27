@@ -55,6 +55,7 @@ public partial class SettingsWindow : Window
     {
         var settings = _vault.Settings;
 
+        RequireMasterPasswordBox.IsChecked = !_services.AutoUnlock.IsEnabled;
         AutoLockBox.Text = settings.AutoLockMinutes.ToString();
         LockOnWorkstationBox.IsChecked = settings.LockOnWorkstationLock;
         LockOnMinimizeBox.IsChecked = settings.LockOnMinimize;
@@ -63,6 +64,7 @@ public partial class SettingsWindow : Window
 
         StrategyBox.SelectedItem = Strategies.FirstOrDefault(s => s.Value == settings.Strategy) ?? Strategies[0];
         LaunchGameBox.IsChecked = settings.LaunchGameAfterSignIn;
+        CloseRiotClientBox.IsChecked = settings.CloseRiotClientAfterLeagueOpens;
         CarrySettingsBox.IsChecked = settings.CarryGameSettings;
         TimeoutBox.Text = settings.LoginWindowTimeoutSeconds.ToString();
         ClientPathBox.Text = settings.RiotClientPathOverride ?? string.Empty;
@@ -326,6 +328,9 @@ public partial class SettingsWindow : Window
         using var password = SecretBuffer.FromString(prompt.Passphrase);
         _vault.ChangeMasterPassword(password);
 
+        if (_services.AutoUnlock.IsEnabled)
+            _services.AutoUnlock.Enable(_vault);
+
         // The Hello copy was sealed against the old key, so it must be re-made or it will fail on
         // the next unlock — silently, and at the worst moment.
         if (_services.Hello.IsEnrolled)
@@ -524,6 +529,7 @@ public partial class SettingsWindow : Window
         if (StrategyBox.SelectedItem is StrategyChoice choice) settings.Strategy = choice.Value;
 
         settings.LaunchGameAfterSignIn = LaunchGameBox.IsChecked == true;
+        settings.CloseRiotClientAfterLeagueOpens = CloseRiotClientBox.IsChecked == true;
         settings.CarryGameSettings = CarrySettingsBox.IsChecked == true;
         settings.LoginWindowTimeoutSeconds = ParseInt(TimeoutBox.Text, settings.LoginWindowTimeoutSeconds, 10, 600);
         settings.RiotClientPathOverride = string.IsNullOrWhiteSpace(ClientPathBox.Text)
@@ -533,6 +539,11 @@ public partial class SettingsWindow : Window
             ? null : new SecretText(ApiKeyBox.Password.Trim());
 
         settings.BackupsToKeep = ParseInt(BackupsBox.Text, settings.BackupsToKeep, 0, 200);
+
+        if (RequireMasterPasswordBox.IsChecked == true)
+            _services.AutoUnlock.Disable();
+        else
+            _services.AutoUnlock.Enable(_vault);
 
         var bind = MachineBoundBox.IsChecked == true;
         if (bind != _vault.BindToMachine) _vault.SetMachineBinding(bind);

@@ -78,7 +78,7 @@ public sealed class SessionSwapStrategy : ILoginStrategy
         if (_processes.IsGameInProgress()) throw new GameInProgressException();
 
         context.Report(LoginStage.ClosingClients, "Closing the Riot Client…");
-        await _processes.CloseClientsAsync(cancellationToken);
+        await _processes.CloseClientsAsync(cancellationToken, immediate: true);
 
         if (RiotYamlService.IsDeviceBound(session.Yaml.Value))
         {
@@ -105,7 +105,8 @@ public sealed class SessionSwapStrategy : ILoginStrategy
             : await context.BeginStealth(cancellationToken);
 
         context.Report(LoginStage.LaunchingClient, "Starting League…");
-        _launcher.Launch(extraArguments: stealth);
+        context.DirectLaunchUsed = true;
+        _launcher.Launch(extraArguments: stealth, allowDirectLaunch: true);
 
         context.Report(LoginStage.WaitingForClient, "Waiting for the client…");
         var lockfile = await Lockfile.WaitForAsync(
