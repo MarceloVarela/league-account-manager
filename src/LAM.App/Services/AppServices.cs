@@ -17,6 +17,7 @@ public sealed class AppServices
 
         Repository = new VaultRepository(Paths);
         Hello = new HelloUnlock(Paths);
+        AutoUnlock = new AutoUnlock(Paths);
 
         RiotPaths = RiotPaths.Discover(riotClientOverride);
         Yaml = new RiotYamlService(RiotPaths, Paths.RiotConfigBackupDirectory);
@@ -44,6 +45,7 @@ public sealed class AppServices
         GameSettings = new GameSettingsProfile(RiotPaths, Paths.GameSettingsDirectory, Trace.Write);
         Capture.UseStatsProbe(StatsProbe);
         Capture.UseGameSettings(GameSettings);
+        Capture.UseBackgroundEnrichment(true);
 
         Orchestrator = LoginOrchestrator.CreateDefault(
             RiotPaths, Yaml, Processes, Launcher, Capture, UiProfile, clock: null, trace: Trace);
@@ -62,13 +64,15 @@ public sealed class AppServices
                     () => settings.StealthMode,
                     () => settings.LobbyChat,
                     Trace.Write,
-                    token)
+                    token,
+                    () => LanguageSwitcher.IsPortuguese)
                 : Task.FromResult<LAM.Core.Stealth.StealthSession?>(null));
     }
 
     public VaultPaths Paths { get; }
     public VaultRepository Repository { get; }
     public HelloUnlock Hello { get; }
+    public AutoUnlock AutoUnlock { get; }
 
     public RiotPaths RiotPaths { get; }
     public RiotYamlService Yaml { get; }

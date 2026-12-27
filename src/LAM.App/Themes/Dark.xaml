@@ -91,6 +91,7 @@
     <SolidColorBrush x:Key="Name" Color="#e7ddc6" />
     <!-- Vault open, client detected. The healthy dots, and nothing else. -->
     <SolidColorBrush x:Key="Ok" Color="#5fd39b" />
+    <SolidColorBrush x:Key="FormLoss" Color="#e57373" />
     <!-- Restrictions and 2FA: warning text, the triangle, the edge bar. -->
     <SolidColorBrush x:Key="WarnFg" Color="#e0a458" />
     <!-- LP values, the LIVE badge, the live card's left edge. The only warm colour. -->

@@ -40,7 +40,7 @@
                         <Image Source="pack://application:,,,/Assets/hextech-small.png"
                                Width="16" Height="16" VerticalAlignment="Center"
                                RenderOptions.BitmapScalingMode="HighQuality" />
-                        <TextBlock Text="QUICK SWAP" Style="{StaticResource ChromeLabelBase}"
+                        <TextBlock Text="{DynamicResource Str_QuickSwapTitle}" Style="{StaticResource ChromeLabelBase}"
                                    Margin="9,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
 
@@ -59,19 +59,19 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <Button Grid.Column="0" Content="OPEN MANAGER" Click="OnOpenManager" MinHeight="32" />
-                    <Button Grid.Column="2" Content="LOCK VAULT" Click="OnLockVault" MinHeight="32" />
+                    <Button Grid.Column="0" Content="{DynamicResource Str_QuickSwapOpen}" Click="OnOpenManager" MinHeight="32" />
+                    <Button Grid.Column="2" Content="{DynamicResource Str_QuickSwapLock}" Click="OnLockVault" MinHeight="32" />
                 </Grid>
             </Border>
 
             <!-- filter -->
             <Grid DockPanel.Dock="Top" Margin="12,11,12,0">
                 <TextBox x:Name="FilterBox" Padding="26,0,9,0" MinHeight="32"
-                         TextChanged="OnFilterChanged" />
+                         TextChanged="OnFilterChanged" PreviewKeyDown="OnFilterPreviewKeyDown" />
                 <Ellipse Width="11" Height="11" HorizontalAlignment="Left" Margin="9,0,0,0"
                          VerticalAlignment="Center" IsHitTestVisible="False"
                          Stroke="{DynamicResource MutedText}" StrokeThickness="1" />
-                <TextBlock x:Name="FilterHint" Text="type to filter…" Style="{StaticResource Mono}"
+                <TextBlock x:Name="FilterHint" Text="{DynamicResource Str_QuickSwapFilter}" Style="{StaticResource Mono}"
                            Margin="27,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
             </Grid>
 
@@ -87,41 +87,48 @@
                     </ItemsControl.Template>
 
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:AccountTile}">
+                        <DataTemplate>
                             <Border x:Name="Row" Background="Transparent" Padding="8,7" Cursor="Hand"
                                     MouseLeftButtonUp="OnRowClicked"
                                     Focusable="True" KeyboardNavigation.IsTabStop="True"
                                     KeyDown="OnRowKey"
                                     FocusVisualStyle="{StaticResource AccentFocusVisual}"
-                                    AutomationProperties.Name="{Binding Title}">
+                                    AutomationProperties.Name="{Binding Tile.Title}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" Width="30" Height="30" Margin="0,0,10,0"
+                                    <TextBlock Grid.Column="0" Text="{Binding Shortcut}" Style="{StaticResource Mono}"
+                                               Width="14" Margin="0,0,6,0"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource MutedText}"
+                                               Visibility="{Binding HasShortcut, Converter={StaticResource BoolToVis}}" />
+
+                                    <Border Grid.Column="1" Width="30" Height="30" Margin="0,0,10,0"
                                             Background="{DynamicResource InactiveFill}"
                                             BorderBrush="{DynamicResource ShellBorder}" BorderThickness="1">
-                                        <TextBlock Text="{Binding Initials}" Style="{StaticResource Mono}"
+                                        <TextBlock Text="{Binding Tile.Initials}" Style="{StaticResource Mono}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
 
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Title}" FontSize="13.5"
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Tile.Title}" FontSize="13.5"
                                                    FontFamily="{StaticResource BodyFont}"
                                                    Foreground="{DynamicResource Name}"
                                                    TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding IdentityMeta}" Style="{StaticResource Mono}"
+                                        <TextBlock Text="{Binding Tile.IdentityMeta}" Style="{StaticResource Mono}"
                                                    Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
 
-                                    <TextBlock Grid.Column="2" Text="{Binding RankName}"
+                                    <TextBlock Grid.Column="3" Text="{Binding Tile.RankName}"
                                                FontFamily="{StaticResource HeadingFont}"
                                                FontWeight="SemiBold" FontSize="12.5"
                                                VerticalAlignment="Center" Margin="9,0,0,0"
-                                               Foreground="{Binding TierKey, Converter={StaticResource TierBrush}}" />
+                                               Foreground="{Binding Tile.TierKey, Converter={StaticResource TierBrush}}" />
                                 </Grid>
                             </Border>
 

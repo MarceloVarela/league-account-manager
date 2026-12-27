@@ -67,12 +67,15 @@
                       <!-- Buttons must opt out of the caption, or WindowChrome swallows their clicks. -->
                       <StackPanel Grid.Column="2" Orientation="Horizontal"
                                   shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                          <Button Style="{StaticResource ChromeButton}" Content="{DynamicResource Str_LanguageButton}"
+                                  Click="OnToggleLanguage" FontSize="11" FontWeight="SemiBold"
+                                  ToolTip="{DynamicResource Str_LanguageTooltip}" />
                           <Button Style="{StaticResource ChromeButton}" Content="—" Click="OnMinimise"
-                                  ToolTip="Minimise" />
+                                  ToolTip="{DynamicResource Str_Minimise}" />
                           <Button x:Name="MaximiseButton" Style="{StaticResource ChromeButton}"
-                                  Content="□" Click="OnMaximise" ToolTip="Maximise" />
+                                  Content="□" Click="OnMaximise" ToolTip="{DynamicResource Str_Maximise}" />
                           <Button Style="{StaticResource CloseButton}" Content="✕" Click="OnCloseWindow"
-                                  ToolTip="Close" />
+                                  ToolTip="{DynamicResource Str_Close}" />
                       </StackPanel>
                   </Grid>
               </Border>
@@ -94,13 +97,13 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal">
-                            <RadioButton x:Name="TabAccounts" Style="{StaticResource NavTab}" Content="ACCOUNTS"
+                            <RadioButton x:Name="TabAccounts" Style="{StaticResource NavTab}" Content="{DynamicResource Str_TabAccounts}"
                                          GroupName="nav" IsChecked="True" Checked="OnTabChanged" Tag="{Binding AccountCount}" />
-                            <RadioButton x:Name="TabFleet" Style="{StaticResource NavTab}" Content="FLEET"
+                            <RadioButton x:Name="TabFleet" Style="{StaticResource NavTab}" Content="{DynamicResource Str_TabFleet}"
                                          GroupName="nav" Checked="OnTabChanged" Tag="{Binding FleetCount}" />
-                            <RadioButton x:Name="TabLoot" Style="{StaticResource NavTab}" Content="LOOT"
+                            <RadioButton x:Name="TabLoot" Style="{StaticResource NavTab}" Content="{DynamicResource Str_TabLoot}"
                                          GroupName="nav" Checked="OnTabChanged" Tag="{Binding LootCount}" />
-                            <RadioButton x:Name="TabSettings" Style="{StaticResource NavTab}" Content="SETTINGS"
+                            <RadioButton x:Name="TabSettings" Style="{StaticResource NavTab}" Content="{DynamicResource Str_TabSettings}"
                                          GroupName="nav" Checked="OnTabChanged" />
                         </StackPanel>
 
@@ -108,7 +111,7 @@
                                     VerticalAlignment="Center">
                             <!-- The blinking square: the one piece of motion in the chrome, and the
                                  only signal that the vault is open rather than merely on screen. -->
-                            <Button Content="REFRESH RANKS" Click="OnRefreshAll" MinHeight="26"
+                            <Button Content="{DynamicResource Str_RefreshRanks}" Click="OnRefreshAll" MinHeight="26"
                                     Padding="11,0" FontSize="12" Margin="0,0,14,0" />
                             <TextBlock x:Name="SyncedText" Style="{StaticResource ChromeMono}"
                                        Margin="0,0,14,0" />
@@ -122,8 +125,8 @@
                                 </Border.Triggers>
                             </Border>
                             <TextBlock x:Name="VaultStateText" Style="{StaticResource ChromeMono}"
-                                       Margin="8,0,12,0" Text="VAULT OPEN" />
-                            <Button Content="LOCK" Click="OnLock" MinHeight="26" Padding="12,0" FontSize="12" />
+                                       Margin="8,0,12,0" Text="{DynamicResource Str_VaultOpen}" />
+                            <Button Content="{DynamicResource Str_Lock}" Click="OnLock" MinHeight="26" Padding="12,0" FontSize="12" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -161,18 +164,18 @@
                         <Grid Grid.Column="0" VerticalAlignment="Center">
                             <TextBox x:Name="SearchBox" Padding="26,0,9,0" MinHeight="32"
                                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="Search name, tagline, region, tags or rank" />
+                                     ToolTip="{DynamicResource Str_SearchTooltip}" />
                             <Ellipse Width="11" Height="11" HorizontalAlignment="Left" Margin="9,0,0,0"
                                      VerticalAlignment="Center" IsHitTestVisible="False"
                                      Stroke="{DynamicResource MutedText}" StrokeThickness="1" />
-                            <TextBlock Text="filter by name, region, tag…" Style="{StaticResource Mono}"
+                            <TextBlock Text="{DynamicResource Str_SearchPlaceholder}" Style="{StaticResource Mono}"
                                        Margin="27,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                        Visibility="{Binding SearchIsEmpty, Converter={StaticResource BoolToVis}}" />
                         </Grid>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="14,0,0,0"
                                     VerticalAlignment="Center">
-                            <RadioButton Style="{StaticResource Segment}" Content="ALL" GroupName="game"
+                            <RadioButton Style="{StaticResource Segment}" Content="{DynamicResource Str_FilterAll}" GroupName="game"
                                          IsChecked="True" Checked="OnGameFilter" Tag="ALL" />
                             <RadioButton Style="{StaticResource Segment}" Content="LEAGUE" GroupName="game"
                                          Checked="OnGameFilter" Tag="LEAGUE" Margin="-1,0,0,0" />
@@ -182,9 +185,9 @@
                         </StackPanel>
 
                         <Button Grid.Column="2" Click="OnCycleSort" Margin="14,0,0,0" MinHeight="30"
-                                Padding="11,0" ToolTip="Cycle: last used → rank → name">
+                                Padding="11,0" ToolTip="{DynamicResource Str_SortTooltip}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="SORT" Style="{StaticResource Mono}" VerticalAlignment="Center" />
+                                <TextBlock Text="{DynamicResource Str_Sort}" Style="{StaticResource Mono}" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding SortLabel}" Margin="7,0,0,0"
                                            FontFamily="{StaticResource HeadingFont}" FontWeight="SemiBold"
                                            FontSize="12.5" VerticalAlignment="Center" />
@@ -197,13 +200,13 @@
                                   VerticalAlignment="Center"
                                   ItemsSource="{Binding RegionOptions}"
                                   SelectedItem="{Binding RegionFilter}"
-                                  ToolTip="Filter by region" />
+                                  ToolTip="{DynamicResource Str_RegionTooltip}" />
 
                         <TextBlock Grid.Column="4" Text="{Binding AccountCountText}"
                                    Style="{StaticResource ChromeMono}"
                                    Margin="14,0,0,0" HorizontalAlignment="Left" />
 
-                        <Button Grid.Column="5" Content="+ ADD ACCOUNT" Style="{StaticResource PrimaryButton}"
+                        <Button Grid.Column="5" Content="{DynamicResource Str_AddAccountBtn}" Style="{StaticResource PrimaryButton}"
                                 Click="OnAddAccount" MinHeight="32" />
                     </Grid>
                 </Border>
@@ -250,12 +253,12 @@
                                                            FontWeight="SemiBold"
                                                            Foreground="{DynamicResource MutedText}"
                                                            HorizontalAlignment="Center" />
-                                                <TextBlock x:Name="Label" Text="ADD ACCOUNT" Margin="0,7,0,0"
+                                                <TextBlock x:Name="Label" Text="{DynamicResource Str_AddAccountTile}" Margin="0,7,0,0"
                                                            FontFamily="{StaticResource HeadingFont}"
                                                            FontWeight="SemiBold" FontSize="13.5"
                                                            Foreground="{DynamicResource MutedText}"
                                                            HorizontalAlignment="Center" />
-                                                <TextBlock Text="or pull the one that's logged in"
+                                                <TextBlock Text="{DynamicResource Str_AddAccountHint}"
                                                            Style="{StaticResource Mono}" Margin="0,7,0,0"
                                                            HorizontalAlignment="Center" />
                                             </StackPanel>
@@ -523,7 +526,7 @@
                                                         <DockPanel Grid.Row="0" Grid.Column="0" Margin="0,0,9,6">
                                                             <TextBlock DockPanel.Dock="Right" Text="{Binding ChampsSkinsValue}"
                                                                                Style="{StaticResource StatValue}" Margin="6,0,0,0" />
-                                                                    <TextBlock Text="CHAMPS/SKINS" Style="{StaticResource Mono}"
+                                                                    <TextBlock Text="{DynamicResource Str_CardChampsSkins}" Style="{StaticResource Mono}"
                                                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                         </DockPanel>
                                                         <DockPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,6">
@@ -541,19 +544,19 @@
                                                         <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,6">
                                                             <TextBlock DockPanel.Dock="Right" Text="{Binding LootValue}"
                                                                                Style="{StaticResource StatValue}" Margin="6,0,0,0" />
-                                                                    <TextBlock Text="LOOT" Style="{StaticResource Mono}"
+                                                                    <TextBlock Text="{DynamicResource Str_CardLoot}" Style="{StaticResource Mono}"
                                                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                         </DockPanel>
                                                         <DockPanel Grid.Row="2" Grid.Column="0" Margin="0,0,14,0">
                                                             <TextBlock DockPanel.Dock="Right" Text="{Binding HonorValue}"
                                                                                Style="{StaticResource StatValue}" Margin="6,0,0,0" />
-                                                                    <TextBlock Text="HONOR" Style="{StaticResource Mono}"
+                                                                    <TextBlock Text="{DynamicResource Str_CardHonor}" Style="{StaticResource Mono}"
                                                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                         </DockPanel>
                                                         <DockPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,0">
                                                             <TextBlock DockPanel.Dock="Right" Text="{Binding SyncedValue}"
                                                                                Style="{StaticResource StatValue}" Margin="6,0,0,0" />
-                                                                    <TextBlock Text="SYNCED" Style="{StaticResource Mono}"
+                                                                    <TextBlock Text="{DynamicResource Str_CardSynced}" Style="{StaticResource Mono}"
                                                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                         </DockPanel>
                                                         </Grid>
@@ -572,7 +575,7 @@
                                                         <Border Style="{StaticResource Badge}" HorizontalAlignment="Right"
                                                                 BorderBrush="{DynamicResource Ok}"
                                                                 Visibility="{Binding IsInstant, Converter={StaticResource BoolToVis}}">
-                                                            <TextBlock Text="INSTANT" Style="{StaticResource BadgeText}"
+                                                            <TextBlock Text="{DynamicResource Str_CardInstant}" Style="{StaticResource BadgeText}"
                                                                        Foreground="{DynamicResource Ok}" />
                                                         </Border>
                                                     </Grid>
@@ -604,7 +607,7 @@
                                                                     VerticalAlignment="Center"
                                                                     Background="Transparent" BorderThickness="0"
                                                                     Foreground="{DynamicResource WarnFg}"
-                                                                    ToolTip="Stop showing this on the card" />
+                                                                    ToolTip="{DynamicResource Str_CardDismissWarning}" />
                                                             <!-- DockPanel, not StackPanel: a horizontal StackPanel
                                                                  hands its children infinite width, so the text never
                                                                  wrapped and was simply cut off mid-word. -->
@@ -739,13 +742,13 @@
                                        HorizontalAlignment="Center" />
 
                             <StackPanel Margin="0,18,0,0">
-                                <TextBlock Text="master password" FontSize="12"
+                                <TextBlock Text="{DynamicResource Str_MasterPassword}" FontSize="12"
                                            Foreground="{DynamicResource SubtleText}" Margin="0,0,0,6" />
                                 <PasswordBox x:Name="MasterPasswordBox" KeyDown="OnMasterPasswordKeyDown" />
                             </StackPanel>
 
                             <StackPanel x:Name="ConfirmPanel" Margin="0,10,0,0">
-                                <TextBlock Text="confirm" FontSize="12"
+                                <TextBlock Text="{DynamicResource Str_ConfirmPassword}" FontSize="12"
                                            Foreground="{DynamicResource SubtleText}" Margin="0,0,0,6" />
                                 <PasswordBox x:Name="ConfirmPasswordBox" KeyDown="OnMasterPasswordKeyDown" />
                             </StackPanel>
@@ -776,7 +779,7 @@
                                 </Grid.ColumnDefinitions>
                                 <Border Grid.Column="0" Height="1" Background="{DynamicResource RuleLight}"
                                         VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="1" Text="OR" Style="{StaticResource Mono}" Margin="10,0" />
+                                <TextBlock Grid.Column="1" Text="{DynamicResource Str_Or}" Style="{StaticResource Mono}" Margin="10,0" />
                                 <Border Grid.Column="2" Height="1" Background="{DynamicResource RuleLight}"
                                         VerticalAlignment="Center" />
                             </Grid>
@@ -825,12 +828,12 @@
                                        Margin="0,14,0,0" TextWrapping="Wrap"
                                        Visibility="{Binding HasBusyDetail, Converter={StaticResource BoolToVis}}" />
 
-                            <TextBlock Text="DO NOT TOUCH THE KEYBOARD WHILE THIS TYPES"
+                            <TextBlock Text="{DynamicResource Str_DoNotTouchKeyboard}"
                                        Style="{StaticResource Mono}" Margin="0,10,0,0"
                                        Foreground="{DynamicResource Ink}"
                                        Visibility="{Binding BusyIsTyping, Converter={StaticResource BoolToVis}}" />
 
-                            <Button Content="CANCEL" Margin="0,18,0,0" HorizontalAlignment="Left"
+                            <Button Content="{DynamicResource Str_Cancel}" Margin="0,18,0,0" HorizontalAlignment="Left"
                                     Click="OnCancelLogin" />
                         </StackPanel>
                     </Border>

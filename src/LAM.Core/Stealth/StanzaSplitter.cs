@@ -29,6 +29,9 @@ public sealed class StanzaSplitter
     private readonly Decoder _decoder = Encoding.UTF8.GetDecoder();
     private readonly StringBuilder _buffer = new();
 
+    /// <summary>True when a partial stanza is still buffered waiting for more bytes.</summary>
+    public bool HasPending => _buffer.Length > 0;
+
     /// <summary>
     /// Adds bytes and returns whatever complete top-level stanzas they finished.
     ///

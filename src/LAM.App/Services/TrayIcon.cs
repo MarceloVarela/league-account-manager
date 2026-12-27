@@ -21,6 +21,11 @@ namespace LAM.App.Services;
 public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
+    private readonly ToolStripMenuItem _quickSwapItem;
+    private readonly ToolStripMenuItem _openItem;
+    private readonly ToolStripMenuItem _appearItem;
+    private readonly ToolStripMenuItem _lockItem;
+    private readonly ToolStripMenuItem _exitItem;
 
     public event Action? Activated;
     public event Action? OpenRequested;
@@ -50,12 +55,14 @@ public sealed class TrayIcon : IDisposable
         };
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Quick swap", null, (_, _) => Activated?.Invoke());
-        menu.Items.Add("Open manager", null, (_, _) => OpenRequested?.Invoke());
+        _quickSwapItem = new ToolStripMenuItem("", null, (_, _) => Activated?.Invoke());
+        _openItem = new ToolStripMenuItem("", null, (_, _) => OpenRequested?.Invoke());
+        menu.Items.Add(_quickSwapItem);
+        menu.Items.Add(_openItem);
 
         // Appear as: the whole point of putting it here is changing status without leaving the game,
         // so it sits one right-click away rather than behind the app window.
-        var appear = new ToolStripMenuItem("Appear as");
+        _appearItem = new ToolStripMenuItem("");
 
         foreach (var mode in new[]
                  {
@@ -66,31 +73,44 @@ public sealed class TrayIcon : IDisposable
         {
             var captured = mode;
 
-            appear.DropDownItems.Add(new ToolStripMenuItem(
+            _appearItem.DropDownItems.Add(new ToolStripMenuItem(
                 mode.ToString(), null, (_, _) => StealthModeRequested?.Invoke(captured)));
         }
 
         // Ticked and enabled state are decided when it opens, because both depend on settings that
         // can change while the icon is just sitting there.
-        appear.DropDownOpening += (_, _) =>
+        _appearItem.DropDownOpening += (_, _) =>
         {
             var current = StealthMode?.Invoke();
 
-            appear.Enabled = current is not null;
+            _appearItem.Enabled = current is not null;
 
-            foreach (ToolStripMenuItem item in appear.DropDownItems)
+            foreach (ToolStripMenuItem item in _appearItem.DropDownItems)
             {
                 item.Checked = current is not null
                                && string.Equals(item.Text, current.ToString(), StringComparison.Ordinal);
             }
         };
 
-        menu.Items.Add(appear);
+        menu.Items.Add(_appearItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Lock vault", null, (_, _) => LockRequested?.Invoke());
-        menu.Items.Add("Exit", null, (_, _) => ExitRequested?.Invoke());
+        _lockItem = new ToolStripMenuItem("", null, (_, _) => LockRequested?.Invoke());
+        _exitItem = new ToolStripMenuItem("", null, (_, _) => ExitRequested?.Invoke());
+        menu.Items.Add(_lockItem);
+        menu.Items.Add(_exitItem);
 
+        RefreshLanguage();
         _icon.ContextMenuStrip = menu;
+    }
+
+    public void RefreshLanguage()
+    {
+        var pt = LanguageSwitcher.IsPortuguese;
+        _quickSwapItem.Text = pt ? "Troca rápida" : "Quick swap";
+        _openItem.Text = pt ? "Abrir gerenciador" : "Open manager";
+        _appearItem.Text = pt ? "Aparecer como" : "Appear as";
+        _lockItem.Text = pt ? "Trancar cofre" : "Lock vault";
+        _exitItem.Text = pt ? "Sair" : "Exit";
     }
 
     private static Icon LoadIcon()

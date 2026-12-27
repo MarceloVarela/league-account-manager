@@ -67,7 +67,7 @@ public sealed class RiotLocalApiClient : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (await IsAuthorizedAsync(cancellationToken)) return true;
-            await Task.Delay(500, cancellationToken);
+            await Task.Delay(100, cancellationToken);
         }
         return false;
     }

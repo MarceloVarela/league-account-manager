@@ -50,30 +50,41 @@ public class RiotProcessManager
     /// because we are about to read the session file it writes on shutdown — then kills whatever
     /// is still standing.
     /// </summary>
-    public async Task<int> CloseClientsAsync(CancellationToken cancellationToken, TimeSpan? graceTimeout = null)
+    public async Task<int> CloseClientsAsync(
+        CancellationToken cancellationToken,
+        TimeSpan? graceTimeout = null,
+        bool immediate = false)
     {
-        var grace = graceTimeout ?? TimeSpan.FromSeconds(5);
+        var grace = graceTimeout ?? TimeSpan.FromSeconds(3);
         var processes = ClientProcessNames.SelectMany(FindByName).ToList();
         if (processes.Count == 0) return 0;
 
-        foreach (var process in processes)
+        if (!immediate)
         {
-            try
+            var windowed = new List<Process>();
+            foreach (var process in processes)
             {
-                if (!process.HasExited) process.CloseMainWindow();
+                try
+                {
+                    if (!process.HasExited && process.CloseMainWindow())
+                        windowed.Add(process);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException)
+                {
+                    // No main window (renderer processes have none) — the kill below handles it.
+                }
             }
-            catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException)
-            {
-                // No main window (renderer processes have none) — the kill below handles it.
-            }
-        }
 
-        var deadline = DateTimeOffset.UtcNow + grace;
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (processes.All(HasExited)) break;
-            await Task.Delay(200, cancellationToken);
+            if (windowed.Count > 0)
+            {
+                var deadline = DateTimeOffset.UtcNow + grace;
+                while (DateTimeOffset.UtcNow < deadline)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (windowed.All(HasExited)) break;
+                    await Task.Delay(50, cancellationToken);
+                }
+            }
         }
 
         foreach (var process in processes)
@@ -104,7 +115,7 @@ public class RiotProcessManager
         {
             if (processes.All(HasExited)) return;
             cancellationToken.ThrowIfCancellationRequested();
-            await Task.Delay(200, cancellationToken);
+            await Task.Delay(50, cancellationToken);
         }
     }
 

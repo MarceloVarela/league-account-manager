@@ -20,8 +20,13 @@ public partial class App : Application
     private EventWaitHandle? _activateSignal;
     private volatile bool _shuttingDown;
 
+    /// <summary>True when launched with <c>--minimized</c> (for example from Windows startup).</summary>
+    public static bool StartMinimized { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        StartMinimized = Array.Exists(e.Args, a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+
         _instanceMutex = new Mutex(initiallyOwned: true, InstanceMutexName, out var createdNew);
 
         if (!createdNew)

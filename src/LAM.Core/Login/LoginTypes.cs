@@ -99,6 +99,12 @@ public sealed class LoginContext
     /// </summary>
     public Func<CancellationToken, Task<string>>? BeginStealth { get; init; }
 
+    /// <summary>
+    /// True when the Riot Client was started with <c>--allow-direct-launch</c>, so League is
+    /// expected to appear on its own without clicking Play first.
+    /// </summary>
+    public bool DirectLaunchUsed { get; set; }
+
     public void Report(LoginStage stage, string message) => Progress.Report(new LoginProgress(stage, message));
 }
 

@@ -88,6 +88,19 @@ public sealed class GameStarter
 
         _loggedCandidates = false;
 
+        // When the Riot Client was launched with --allow-direct-launch, it starts League on its
+        // own. Poll for the League process directly first — avoiding an API POST that returns 464
+        // while direct launch is already in progress, and avoiding UI Automation overhead on the
+        // launching Riot Client.
+        if (context.DirectLaunchUsed)
+        {
+            if (await LeagueStartedAsync(TimeSpan.FromSeconds(12), cancellationToken))
+            {
+                _trace.Write("League client started via direct launch");
+                return GameStartOutcome.Clicked;
+            }
+        }
+
         // Language-independent launch first: ask the Riot Client to start League through its own API,
         // so a client whose Play button is not labelled "Play" (e.g. a Portuguese "Jogar" client) still
         // launches. Falls through to clicking the button when the API route is unavailable.
@@ -104,11 +117,17 @@ public sealed class GameStarter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var window = await inspector.WaitForClientWindowAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            if (_processes.IsGameInProgress() || IsLeagueClientRunning())
+            {
+                _trace.Write("League client appeared while waiting for Play");
+                return GameStartOutcome.Clicked;
+            }
+
+            var window = await inspector.WaitForClientWindowAsync(TimeSpan.FromSeconds(1), cancellationToken);
             if (window is not null && await TryPressPlayAsync(window, cancellationToken))
                 return GameStartOutcome.Clicked;
 
-            await Task.Delay(1500, cancellationToken);
+            await Task.Delay(250, cancellationToken);
         }
 
         // Not a failure of the sign-in: the account is signed in regardless.
@@ -289,7 +308,7 @@ public sealed class GameStarter
             cancellationToken.ThrowIfCancellationRequested();
             if (IsLeagueClientRunning()) return true;
 
-            await Task.Delay(1000, cancellationToken);
+            await Task.Delay(150, cancellationToken);
         }
 
         return false;
@@ -299,7 +318,8 @@ public sealed class GameStarter
     {
         try
         {
-            return System.Diagnostics.Process.GetProcessesByName("LeagueClient").Length > 0;
+            return System.Diagnostics.Process.GetProcessesByName("LeagueClient").Length > 0
+                || System.Diagnostics.Process.GetProcessesByName("LeagueClientUx").Length > 0;
         }
         catch (InvalidOperationException)
         {

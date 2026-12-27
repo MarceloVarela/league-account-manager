@@ -22,6 +22,16 @@ public sealed class PostLoginCapture
     private ClientStatsProbe? _statsProbe;
     private ClientLootProbe? _lootProbe;
     private GameSettingsProfile? _settings;
+    private bool _backgroundEnrichment;
+
+    /// <summary>Raised when background post-login enrichment finishes reading client data.</summary>
+    public event Action<AccountEntry>? EnrichmentCompleted;
+
+    /// <summary>
+    /// Runs identity, stats, loot and match probes in the background so sign-in finishes as soon as
+    /// League starts launching instead of holding the busy overlay for ~40 seconds.
+    /// </summary>
+    public void UseBackgroundEnrichment(bool enabled = true) => _backgroundEnrichment = enabled;
 
     public PostLoginCapture(
         RiotYamlService yaml,
@@ -63,12 +73,37 @@ public sealed class PostLoginCapture
             ? GameStartOutcome.Disabled
             : await _gameStarter.TryStartGameAsync(context, cancellationToken);
 
+        if (_backgroundEnrichment)
+        {
+            _trace.Write("continuing client data capture in background");
+            _ = Task.Run(() => RunEnrichmentAsync(context, outcome.GameIsComing()));
+            return;
+        }
+
         await ReadIdentityAsync(context, outcome.GameIsComing(), cancellationToken);
         await ReadAccountFactsAsync(context, cancellationToken);
         await ReadClientStatsAsync(context, cancellationToken);
         await ReadLootAsync(context, cancellationToken);
         await ReadMatchesAsync(context, cancellationToken);
         RestoreGameSettings(context);
+    }
+
+    private async Task RunEnrichmentAsync(LoginContext context, bool gameIsComing)
+    {
+        try
+        {
+            await ReadIdentityAsync(context, gameIsComing, CancellationToken.None);
+            await ReadAccountFactsAsync(context, CancellationToken.None);
+            await ReadClientStatsAsync(context, CancellationToken.None);
+            await ReadLootAsync(context, CancellationToken.None);
+            await ReadMatchesAsync(context, CancellationToken.None);
+            RestoreGameSettings(context);
+            EnrichmentCompleted?.Invoke(context.Account);
+        }
+        catch (Exception ex)
+        {
+            _trace.Write("background enrichment failed: " + ex.Message);
+        }
     }
 
     /// <summary>
@@ -101,7 +136,7 @@ public sealed class PostLoginCapture
                 return true;
             }
 
-            await Task.Delay(1000, cancellationToken);
+            await Task.Delay(200, cancellationToken);
         }
 
         // Not fatal — the account is signed in either way. It only means the next login will type

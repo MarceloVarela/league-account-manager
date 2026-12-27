@@ -21,7 +21,7 @@ public sealed class RiotLauncher
     /// same ones the desktop shortcut uses — so nothing here depends on undocumented behaviour.
     /// </summary>
     public Process Launch(string product = "league_of_legends", string patchline = "live",
-        string? extraArguments = null)
+        string? extraArguments = null, bool allowDirectLaunch = false)
     {
         if (!_paths.ClientExists)
             throw new RiotClientNotFoundException(
@@ -47,6 +47,7 @@ public sealed class RiotLauncher
             // which is built by StealthSession from a port number this process just bound; it must
             // never be widened to carry a path or anything a user typed without quoting it.
             Arguments = "--launch-product=" + product + " --launch-patchline=" + patchline
+                        + (allowDirectLaunch ? " --allow-direct-launch" : "")
                         + (string.IsNullOrEmpty(extraArguments) ? "" : " " + extraArguments),
         };
 

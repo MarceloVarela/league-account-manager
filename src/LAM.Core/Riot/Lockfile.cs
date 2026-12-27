@@ -73,7 +73,7 @@ public sealed record Lockfile(string Name, int ProcessId, int Port, string Passw
             if (lockfile is not null && ProcessIsAlive(lockfile.ProcessId))
                 return lockfile;
 
-            await Task.Delay(250, cancellationToken);
+            await Task.Delay(100, cancellationToken);
         }
 
         return null;

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using LAM.App.Services;
 using LAM.App.ViewModels;
 
 namespace LAM.App.Views;
@@ -18,6 +19,12 @@ namespace LAM.App.Views;
 public partial class QuickSwapFlyout : Window
 {
     private readonly List<AccountTile> _all = [];
+    private List<AccountTile> _shown = [];
+
+    private sealed record QuickSwapRow(AccountTile Tile, string Shortcut)
+    {
+        public bool HasShortcut => !string.IsNullOrEmpty(Shortcut);
+    }
 
     public event Action<AccountTile>? SignInRequested;
     public event Action? OpenManagerRequested;
@@ -29,9 +36,14 @@ public partial class QuickSwapFlyout : Window
 
         FilterBox.TextChanged += (_, _) =>
             FilterHint.Visibility = string.IsNullOrEmpty(FilterBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+
+        // With SizeToContent="Height", ActualHeight is 0 before the first Show() and changes as
+        // filtering adds or removes rows. Re-pinning on SizeChanged keeps the bottom edge glued
+        // above the taskbar every time.
+        SizeChanged += (_, _) => { if (IsVisible) Position(); };
     }
 
-    /// <summary>Fills the list and shows the flyout at the mouse, clamped to the work area.</summary>
+    /// <summary>Fills the list and shows the flyout at the bottom-right, above the taskbar.</summary>
     public void ShowNear(IEnumerable<AccountTile> accounts, bool vaultIsLocked)
     {
         _all.Clear();
@@ -40,12 +52,15 @@ public partial class QuickSwapFlyout : Window
         FilterBox.Text = string.Empty;
         Apply();
 
+        var pt = LanguageSwitcher.IsPortuguese;
         EmptyNote.Text = vaultIsLocked
-            ? "VAULT LOCKED — OPEN THE MANAGER TO UNLOCK"
-            : _all.Count == 0 ? "VAULT EMPTY — ADD AN ACCOUNT" : string.Empty;
+            ? (pt ? "COFRE TRANCADO — ABRA O GERENCIADOR PARA DESBLOQUEAR" : "VAULT LOCKED — OPEN THE MANAGER TO UNLOCK")
+            : _all.Count == 0
+                ? (pt ? "COFRE VAZIO — ADICIONE UMA CONTA" : "VAULT EMPTY — ADD AN ACCOUNT")
+                : string.Empty;
 
-        Position();
         Show();
+        Position();
         Activate();
 
         FilterBox.Focus();
@@ -62,9 +77,11 @@ public partial class QuickSwapFlyout : Window
         UpdateLayout();
 
         var work = SystemParameters.WorkArea;
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var height = ActualHeight > 0 ? ActualHeight : DesiredSize.Height;
 
-        Left = Math.Max(work.Left, work.Right - Width - 12);
-        Top = Math.Max(work.Top, work.Bottom - ActualHeight - 12);
+        Left = Math.Max(work.Left, work.Right - width - 12);
+        Top = Math.Max(work.Top, work.Bottom - height - 12);
     }
 
     private void OnFilterChanged(object sender, TextChangedEventArgs e) => Apply();
@@ -73,16 +90,49 @@ public partial class QuickSwapFlyout : Window
     {
         var query = FilterBox.Text?.Trim() ?? string.Empty;
 
-        var shown = string.IsNullOrEmpty(query)
-            ? _all
+        _shown = string.IsNullOrEmpty(query)
+            ? _all.ToList()
             : _all.Where(t => t.Account.MatchesSearch(query)).ToList();
 
-        Rows.ItemsSource = shown;
+        var showNumbers = string.IsNullOrEmpty(query);
+        Rows.ItemsSource = _shown
+            .Select((tile, index) => new QuickSwapRow(
+                tile,
+                showNumbers && index < 9 ? (index + 1).ToString() : string.Empty))
+            .ToList();
 
-        EmptyNote.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyNote.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (shown.Count == 0 && !string.IsNullOrEmpty(query)) EmptyNote.Text = "NOTHING MATCHES";
+        if (_shown.Count == 0 && !string.IsNullOrEmpty(query))
+            EmptyNote.Text = LanguageSwitcher.T("NOTHING MATCHES", "NENHUM RESULTADO");
     }
+
+    private void OnFilterPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && _shown.Count > 0)
+        {
+            e.Handled = true;
+            PickTile(_shown[0]);
+            return;
+        }
+
+        if (Keyboard.Modifiers == ModifierKeys.None && string.IsNullOrEmpty(FilterBox.Text))
+        {
+            var digit = DigitFromKey(e.Key);
+            if (digit is >= 1 and <= 9 && digit <= _shown.Count)
+            {
+                e.Handled = true;
+                PickTile(_shown[digit.Value - 1]);
+            }
+        }
+    }
+
+    private static int? DigitFromKey(Key key) => key switch
+    {
+        >= Key.D1 and <= Key.D9 => (int)key - (int)Key.D0,
+        >= Key.NumPad1 and <= Key.NumPad9 => (int)key - (int)Key.NumPad0,
+        _ => null,
+    };
 
     private void OnRowClicked(object sender, MouseButtonEventArgs e) => Pick(sender);
 
@@ -96,8 +146,12 @@ public partial class QuickSwapFlyout : Window
 
     private void Pick(object sender)
     {
-        if (sender is not FrameworkElement { DataContext: AccountTile tile }) return;
+        if (sender is FrameworkElement { DataContext: QuickSwapRow row })
+            PickTile(row.Tile);
+    }
 
+    private void PickTile(AccountTile tile)
+    {
         Hide();
         SignInRequested?.Invoke(tile);
     }
