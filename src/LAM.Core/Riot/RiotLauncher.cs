@@ -23,10 +23,17 @@ public sealed class RiotLauncher
     public Process Launch(string product = "league_of_legends", string patchline = "live",
         string? extraArguments = null, bool allowDirectLaunch = false)
     {
+        if (!RiotPaths.IsSafeLocalExecutable(_paths.ClientServicesExe, requireRiotName: false))
+            throw new RiotClientNotFoundException(
+                "Refused to launch Riot Client: path must be a local .exe file (" + _paths.ClientServicesExe + ").");
+
         if (!_paths.ClientExists)
             throw new RiotClientNotFoundException(
                 "Could not find RiotClientServices.exe. Expected it at " + _paths.ClientServicesExe +
                 ". Set the path manually in Settings if the client lives somewhere else.");
+
+        if (!IsSafeToken(product) || !IsSafeToken(patchline))
+            throw new ArgumentException("Invalid Riot product or patchline identifier.");
 
         var info = new ProcessStartInfo
         {
@@ -77,6 +84,10 @@ public sealed class RiotLauncher
                 "Windows could not start the Riot Client: " + ex.Message, ex);
         }
     }
+
+    private static bool IsSafeToken(string value)
+        => !string.IsNullOrEmpty(value)
+           && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 }
 
 public sealed class RiotClientNotFoundException : Exception

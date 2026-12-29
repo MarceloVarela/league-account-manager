@@ -17,6 +17,8 @@ public sealed class PostLoginCapture
     private readonly LcuIdentityProbe _identity;
     private readonly TimeProvider _clock;
     private readonly LoginTrace _trace;
+    private readonly Lock _enrichmentGate = new();
+    private CancellationTokenSource? _enrichmentCts;
     private GameStarter? _gameStarter;
     private ClientAccountProbe? _accountProbe;
     private ClientStatsProbe? _statsProbe;
@@ -62,8 +64,27 @@ public sealed class PostLoginCapture
     /// <summary>Supplies the component that carries League settings across accounts.</summary>
     public void UseGameSettings(GameSettingsProfile settings) => _settings = settings;
 
+    /// <summary>
+    /// Cancels any in-flight background enrichment (e.g. before starting a new sign-in, locking the
+    /// vault, or exiting) so probes from an earlier account can never overwrite a different account.
+    /// </summary>
+    public void CancelBackgroundEnrichment()
+    {
+        CancellationTokenSource? previous;
+        lock (_enrichmentGate)
+        {
+            previous = _enrichmentCts;
+            _enrichmentCts = null;
+        }
+
+        if (previous is null) return;
+        try { previous.Cancel(); } catch (ObjectDisposedException) { }
+        previous.Dispose();
+    }
+
     public async Task RunAsync(LoginContext context, CancellationToken cancellationToken)
     {
+        CancelBackgroundEnrichment();
         await CaptureSessionAsync(context, cancellationToken);
 
         // Start the game before reading identity, not after. The League client is where the PUUID,
@@ -75,12 +96,21 @@ public sealed class PostLoginCapture
 
         if (_backgroundEnrichment)
         {
+            var cts = new CancellationTokenSource();
+            lock (_enrichmentGate)
+            {
+                _enrichmentCts?.Cancel();
+                _enrichmentCts?.Dispose();
+                _enrichmentCts = cts;
+            }
+
             _trace.Write("continuing client data capture in background");
-            _ = Task.Run(() => RunEnrichmentAsync(context, outcome.GameIsComing()));
+            _ = Task.Run(() => RunEnrichmentAsync(context, outcome.GameIsComing(), cts.Token));
             return;
         }
 
-        await ReadIdentityAsync(context, outcome.GameIsComing(), cancellationToken);
+        if (!await ReadIdentityAsync(context, outcome.GameIsComing(), cancellationToken))
+            return;
         await ReadAccountFactsAsync(context, cancellationToken);
         await ReadClientStatsAsync(context, cancellationToken);
         await ReadLootAsync(context, cancellationToken);
@@ -88,17 +118,27 @@ public sealed class PostLoginCapture
         RestoreGameSettings(context);
     }
 
-    private async Task RunEnrichmentAsync(LoginContext context, bool gameIsComing)
+    private async Task RunEnrichmentAsync(LoginContext context, bool gameIsComing, CancellationToken cancellationToken)
     {
         try
         {
-            await ReadIdentityAsync(context, gameIsComing, CancellationToken.None);
-            await ReadAccountFactsAsync(context, CancellationToken.None);
-            await ReadClientStatsAsync(context, CancellationToken.None);
-            await ReadLootAsync(context, CancellationToken.None);
-            await ReadMatchesAsync(context, CancellationToken.None);
+            if (!await ReadIdentityAsync(context, gameIsComing, cancellationToken))
+                return;
+            cancellationToken.ThrowIfCancellationRequested();
+            await ReadAccountFactsAsync(context, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            await ReadClientStatsAsync(context, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            await ReadLootAsync(context, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            await ReadMatchesAsync(context, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             RestoreGameSettings(context);
             EnrichmentCompleted?.Invoke(context.Account);
+        }
+        catch (OperationCanceledException)
+        {
+            _trace.Write("background enrichment cancelled");
         }
         catch (Exception ex)
         {
@@ -151,26 +191,34 @@ public sealed class PostLoginCapture
     /// Asks the League client who is signed in, so the Riot ID, level and PUUID fill themselves in.
     /// Enrichment only: a failure here must never turn a successful login into a reported failure.
     /// </summary>
-    public async Task ReadIdentityAsync(
+    public async Task<bool> ReadIdentityAsync(
         LoginContext context, bool gameStarted, CancellationToken cancellationToken)
     {
         context.Report(LoginStage.ReadingIdentity, "Reading account details from the client…");
 
-        // Only worth a long wait if League is on its way. When it is not, the lockfile can never
-        // appear and a two-minute wait for it is pure dead time on every sign-in.
-        //
-        // "On its way" deliberately includes a click that has only just been accepted: a first boot
-        // can take minutes, and cutting the wait short there is what previously left accounts with
-        // no Riot ID after a launch that had worked.
         var timeout = gameStarted ? TimeSpan.FromSeconds(150) : TimeSpan.FromSeconds(15);
 
         try
         {
             var reading = await _identity.TryReadAsync(timeout, cancellationToken);
-            if (reading is not null) context.IdentityObserved?.Invoke(reading);
+            if (reading is not null)
+            {
+                var expectedPuuid = context.Account.Identity.RiotAccountId;
+                if (!string.IsNullOrWhiteSpace(expectedPuuid)
+                    && !string.IsNullOrWhiteSpace(reading.Puuid)
+                    && !string.Equals(expectedPuuid, reading.Puuid, StringComparison.OrdinalIgnoreCase))
+                {
+                    _trace.Write("signed-in client PUUID does not match target account; aborting enrichment to prevent cross-account mixup");
+                    return false;
+                }
+
+                context.IdentityObserved?.Invoke(reading);
+            }
+
             _trace.Write(reading is not null
                 ? "identity read from the League client"
                 : "could not read identity" + (gameStarted ? " (League did not finish starting in time)" : " (League was not started)"));
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -179,6 +227,7 @@ public sealed class PostLoginCapture
         catch (Exception)
         {
             // League may simply be slow to start, or not installed for this account's region.
+            return true;
         }
     }
 
@@ -333,9 +382,21 @@ public sealed class PostLoginCapture
     {
         if (_settings is null || !context.Settings.CarryGameSettings) return;
 
-        var clientRunning = System.Diagnostics.Process.GetProcessesByName("LeagueClient").Length > 0;
+        var clientRunning = IsAnyProcessRunning("LeagueClient", "LeagueClientUx", "League of Legends");
         var result = _settings.Restore(clientRunning);
 
         _trace.Write("game settings: " + result.Message);
+    }
+
+    private static bool IsAnyProcessRunning(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var processes = System.Diagnostics.Process.GetProcessesByName(name);
+            var any = processes.Length > 0;
+            foreach (var p in processes) p.Dispose();
+            if (any) return true;
+        }
+        return false;
     }
 }

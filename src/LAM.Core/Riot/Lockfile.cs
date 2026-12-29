@@ -9,6 +9,9 @@ namespace LAM.Core.Riot;
 /// </summary>
 public sealed record Lockfile(string Name, int ProcessId, int Port, string Password, string Protocol)
 {
+    public override string ToString()
+        => $"Lockfile {{ Name = {Name}, ProcessId = {ProcessId}, Port = {Port}, Protocol = {Protocol}, Password = *** }}";
+
     public Uri BaseAddress => new($"{Protocol}://127.0.0.1:{Port}");
 
     /// <summary>The Basic auth value: the user is always literally "riot".</summary>
@@ -70,7 +73,7 @@ public sealed record Lockfile(string Name, int ProcessId, int Port, string Passw
             cancellationToken.ThrowIfCancellationRequested();
 
             var lockfile = Read(path);
-            if (lockfile is not null && ProcessIsAlive(lockfile.ProcessId))
+            if (lockfile is not null && ProcessIsAlive(lockfile))
                 return lockfile;
 
             await Task.Delay(100, cancellationToken);
@@ -81,22 +84,33 @@ public sealed record Lockfile(string Name, int ProcessId, int Port, string Passw
 
     /// <summary>
     /// A lockfile left behind by a crashed client would otherwise send us at a dead port, so the
-    /// pid is checked rather than trusted.
+    /// pid (and process name, to defeat PID reuse) is checked rather than trusted.
     /// </summary>
-    private static bool ProcessIsAlive(int pid)
+    private static bool ProcessIsAlive(Lockfile lockfile)
     {
+        if (lockfile.ProcessId <= 0) return false;
+
         try
         {
-            using var process = System.Diagnostics.Process.GetProcessById(pid);
-            return !process.HasExited;
+            using var process = System.Diagnostics.Process.GetProcessById(lockfile.ProcessId);
+            var name = process.ProcessName;
+            if (!MatchesLockfileProcess(name, lockfile.Name)) return false;
+
+            try { return !process.HasExited; }
+            catch (System.ComponentModel.Win32Exception) { return true; }
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return false;
         }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
+    }
+
+    internal static bool MatchesLockfileProcess(string actualProcessName, string lockfileName)
+    {
+        if (string.Equals(actualProcessName, lockfileName, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return RiotProcessManager.ClientProcesses.Any(
+            client => string.Equals(client, actualProcessName, StringComparison.OrdinalIgnoreCase));
     }
 }

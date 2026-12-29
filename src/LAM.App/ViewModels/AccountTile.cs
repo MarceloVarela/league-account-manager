@@ -400,7 +400,7 @@ public sealed class AccountTile : INotifyPropertyChanged
     /// Not uppercased: the readability rules put warnings in 12.5px Barlow body text, and shouting a
     /// full sentence in caps is both harder to read and wider — which is what clipped it.
     /// </summary>
-    public string HazardText => RecoveryWarning;
+    public string HazardText => RecoveryWarning ?? string.Empty;
 
     public bool HasHazard => HasRecoveryWarning;
 

@@ -39,9 +39,16 @@ public class RiotProcessManager
 
     /// <summary>True when a match is in progress, in champion select, or otherwise in-game.</summary>
     /// <remarks>Virtual so tests can drive the refusal path without a real game running.</remarks>
-    public virtual bool IsGameInProgress() => FindByName(GameProcessName).Count > 0;
+    public virtual bool IsGameInProgress() => AnyRunning(GameProcessName);
 
-    public bool IsClientRunning() => ClientProcessNames.Any(name => FindByName(name).Count > 0);
+    public bool IsClientRunning() => ClientProcessNames.Any(AnyRunning);
+
+    private static bool AnyRunning(string name)
+    {
+        var list = FindByName(name);
+        try { return list.Count > 0; }
+        finally { foreach (var p in list) p.Dispose(); }
+    }
 
     /// <summary>
     /// Closes every Riot client process and waits for them to exit.
@@ -59,52 +66,64 @@ public class RiotProcessManager
         var processes = ClientProcessNames.SelectMany(FindByName).ToList();
         if (processes.Count == 0) return 0;
 
-        if (!immediate)
+        try
         {
-            var windowed = new List<Process>();
+            if (!immediate)
+            {
+                var windowed = new List<Process>();
+                foreach (var process in processes)
+                {
+                    try
+                    {
+                        if (!process.HasExited && process.CloseMainWindow())
+                            windowed.Add(process);
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException
+                                                   or PlatformNotSupportedException
+                                                   or System.ComponentModel.Win32Exception)
+                    {
+                        // No main window or higher integrity level — the kill below handles it.
+                    }
+                }
+
+                if (windowed.Count > 0)
+                {
+                    var deadline = DateTimeOffset.UtcNow + grace;
+                    while (DateTimeOffset.UtcNow < deadline)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (windowed.All(HasExited)) break;
+                        await Task.Delay(50, cancellationToken);
+                    }
+                }
+            }
+
+            // Re-check before force-killing: a match may have transitioned into loading screen
+            // during the grace period. Never kill the entire process tree so League of Legends.exe
+            // can never be taken down as a child of LeagueClient.
+            if (IsGameInProgress()) throw new LAM.Core.Login.GameInProgressException();
+
             foreach (var process in processes)
             {
                 try
                 {
-                    if (!process.HasExited && process.CloseMainWindow())
-                        windowed.Add(process);
+                    if (!process.HasExited) process.Kill(entireProcessTree: false);
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException)
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
                 {
-                    // No main window (renderer processes have none) — the kill below handles it.
+                    // Already gone, or owned by another user. Nothing useful to do either way.
                 }
             }
 
-            if (windowed.Count > 0)
-            {
-                var deadline = DateTimeOffset.UtcNow + grace;
-                while (DateTimeOffset.UtcNow < deadline)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (windowed.All(HasExited)) break;
-                    await Task.Delay(50, cancellationToken);
-                }
-            }
+            // The Riot Client releases its lockfile slightly after the process object reports exit;
+            // launching into that window makes the new client fight the old one for the port.
+            await WaitForAllExitedAsync(processes, TimeSpan.FromSeconds(10), cancellationToken);
+            return processes.Count;
         }
-
-        foreach (var process in processes)
+        finally
         {
-            try
-            {
-                if (!process.HasExited) process.Kill(entireProcessTree: true);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // Already gone, or owned by another user. Nothing useful to do either way.
-            }
+            foreach (var process in processes) process.Dispose();
         }
-
-        // The Riot Client releases its lockfile slightly after the process object reports exit;
-        // launching into that window makes the new client fight the old one for the port.
-        await WaitForAllExitedAsync(processes, TimeSpan.FromSeconds(10), cancellationToken);
-
-        foreach (var process in processes) process.Dispose();
-        return processes.Count;
     }
 
     private static async Task WaitForAllExitedAsync(
@@ -123,6 +142,7 @@ public class RiotProcessManager
     {
         try { return process.HasExited; }
         catch (InvalidOperationException) { return true; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
     private static List<Process> FindByName(string name)

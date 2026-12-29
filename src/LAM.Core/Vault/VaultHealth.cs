@@ -90,7 +90,17 @@ public static class VaultHealth
     /// so two passwords can be compared without both being held as plaintext in a list.
     /// </summary>
     private static string Fingerprint(string password)
-        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
+    {
+        var bytes = Encoding.UTF8.GetBytes(password);
+        try
+        {
+            return Convert.ToHexString(SHA256.HashData(bytes));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
 
     private static IEnumerable<HealthFinding> MissingCredentials(IReadOnlyList<AccountEntry> accounts)
     {

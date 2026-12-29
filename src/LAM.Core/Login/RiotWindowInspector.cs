@@ -155,7 +155,7 @@ public sealed class RiotWindowInspector : IDisposable
                 username = edits.FirstOrDefault(e => !ReferenceEquals(e, password));
             }
 
-            if (username is null || password is null) return null;
+            if (username is null || password is null || ReferenceEquals(username, password)) return null;
 
             var staySignedIn = window
                 .FindAllDescendants(cf => cf.ByControlType(ControlType.CheckBox))

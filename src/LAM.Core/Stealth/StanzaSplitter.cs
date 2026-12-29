@@ -26,6 +26,8 @@ namespace LAM.Core.Stealth;
 /// </summary>
 public sealed class StanzaSplitter
 {
+    public const int MaxBufferChars = 4 * 1024 * 1024;
+
     private readonly Decoder _decoder = Encoding.UTF8.GetDecoder();
     private readonly StringBuilder _buffer = new();
 
@@ -34,14 +36,17 @@ public sealed class StanzaSplitter
 
     /// <summary>
     /// Adds bytes and returns whatever complete top-level stanzas they finished.
-    ///
-    /// Anything not yet complete stays buffered. The caller must not forward buffered bytes itself —
-    /// that would emit the stanza twice.
     /// </summary>
     public IReadOnlyList<string> Push(byte[] bytes, int count)
     {
         var chars = new char[_decoder.GetCharCount(bytes, 0, count, flush: false)];
         var written = _decoder.GetChars(bytes, 0, count, chars, 0, flush: false);
+
+        if (_buffer.Length + written > MaxBufferChars)
+        {
+            _buffer.Clear();
+            throw new InvalidOperationException("XMPP stanza buffer exceeded safety limit.");
+        }
 
         _buffer.Append(chars, 0, written);
 
@@ -61,7 +66,7 @@ public sealed class StanzaSplitter
         {
             if (text[i] != '<') { i++; continue; }
 
-            var close = text.IndexOf('>', i);
+            var close = FindTagEnd(text, i);
 
             // The tag itself is torn across reads; wait for the rest of it.
             if (close < 0) break;
@@ -79,13 +84,21 @@ public sealed class StanzaSplitter
 
             if (tag.StartsWith("</", StringComparison.Ordinal))
             {
+                if (depth == 0)
+                {
+                    // Standalone closing tag (e.g. </stream:stream>): emit and keep depth at 0.
+                    complete.Add(tag);
+                    start = -1;
+                    i = close + 1;
+                    continue;
+                }
+
                 depth--;
 
-                if (depth <= 0 && start >= 0)
+                if (depth == 0 && start >= 0)
                 {
                     complete.Add(text[start..(close + 1)]);
                     start = -1;
-                    depth = 0;
                 }
 
                 i = close + 1;
@@ -132,6 +145,26 @@ public sealed class StanzaSplitter
         _buffer.Append(text[consumed..]);
 
         return complete;
+    }
+
+    /// <summary>Finds the closing '&gt;' of a tag while ignoring '&gt;' inside quoted attributes.</summary>
+    private static int FindTagEnd(string text, int start)
+    {
+        char quote = '\0';
+        for (var idx = start + 1; idx < text.Length; idx++)
+        {
+            var c = text[idx];
+            if (quote != '\0')
+            {
+                if (c == quote) quote = '\0';
+                continue;
+            }
+
+            if (c is '"' or '\'') { quote = c; continue; }
+            if (c == '>') return idx;
+        }
+
+        return -1;
     }
 
     /// <summary>Where the scan stopped, so a half-written tag is not lost.</summary>

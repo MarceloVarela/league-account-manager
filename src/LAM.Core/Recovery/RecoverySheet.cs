@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using LAM.Core.Model;
 using LAM.Core.Riot;
@@ -29,7 +30,7 @@ public static class RecoverySheet
         var name = championName?.Invoke(id);
         if (string.IsNullOrWhiteSpace(name) || name == "Unknown champion") name = "champion " + id;
 
-        var when = stats.FirstChampionPurchasedUtc?.LocalDateTime.ToString("d MMMM yyyy");
+        var when = stats.FirstChampionPurchasedUtc?.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
         return when is null ? name : name + " on " + when;
     }
 
@@ -53,7 +54,7 @@ public static class RecoverySheet
         text.AppendLine("RECOVERY SHEET — " + (string.IsNullOrWhiteSpace(account.Label)
             ? account.DisplayRiotId
             : account.Label));
-        text.AppendLine("Generated " + DateTimeOffset.Now.ToString("d MMMM yyyy HH:mm"));
+        text.AppendLine("Generated " + DateTimeOffset.Now.ToString("d MMMM yyyy HH:mm", CultureInfo.InvariantCulture));
 
         Heading("Identifiers Riot can verify");
         Line("Riot account id", identity.RiotAccountId);
@@ -62,14 +63,14 @@ public static class RecoverySheet
         Line("Platform", identity.Platform);
         Line("Summoner id", identity.SummonerId);
         Line("Account id", identity.AccountId);
-        Line("Summoner level", identity.SummonerLevel?.ToString());
+        Line("Summoner level", identity.SummonerLevel?.ToString(CultureInfo.InvariantCulture));
 
         if (identity.NameHistory.Count > 1)
         {
             text.AppendLine();
             text.AppendLine("  Previous Riot IDs seen by this app:");
             foreach (var entry in identity.NameHistory)
-                text.AppendLine("    " + entry + "   (first seen " + entry.FirstSeenUtc.LocalDateTime.ToString("d MMM yyyy") + ")");
+                text.AppendLine("    " + entry + "   (first seen " + entry.FirstSeenUtc.UtcDateTime.ToString("d MMM yyyy", CultureInfo.InvariantCulture) + ")");
         }
 
         Heading("Ownership evidence");
@@ -86,10 +87,10 @@ public static class RecoverySheet
         // Read from the client rather than remembered. These are the answers a support ticket turns
         // on, and the ones least likely to be recalled correctly about a decade-old account.
         Heading("Read from the client");
-        Line("Account created", identity.Observed?.CreatedUtc?.UtcDateTime.ToString("d MMMM yyyy"));
-        Line("Created (your estimate)", recovery.ApproximateCreated?.ToString("d MMMM yyyy"));
+        Line("Account created", identity.Observed?.CreatedUtc?.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
+        Line("Created (your estimate)", recovery.ApproximateCreated?.ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
         Line("First champion, dated", FirstChampion(account, championName));
-        Line("Password last changed", identity.Observed?.PasswordChangedUtc?.UtcDateTime.ToString("d MMMM yyyy"));
+        Line("Password last changed", identity.Observed?.PasswordChangedUtc?.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
         Line("Original region", identity.Observed?.OriginalPlatform);
         Line("Regions seen", identity.Observed is null || identity.Observed.Regions.Count == 0
             ? null
@@ -101,7 +102,7 @@ public static class RecoverySheet
         Heading("Account age, as far as Riot's API can show");
         if (identity.OldestKnownMatchUtc is { } oldest)
         {
-            Line("Oldest match on record", oldest.LocalDateTime.ToString("d MMMM yyyy"));
+            Line("Oldest match on record", oldest.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
             Line("Match id", identity.OldestKnownMatchId);
             text.AppendLine();
             text.AppendLine(identity.AgeIsLowerBoundOnly
@@ -117,7 +118,7 @@ public static class RecoverySheet
 
         Heading("Two-factor");
         Line("Enabled", recovery.MfaLooksEnabled(identity.Observed) ? "yes" : "no");
-        Line("Backup codes stored", recovery.MfaBackupCodes.Count.ToString());
+        Line("Backup codes stored", recovery.MfaBackupCodes.Count.ToString(CultureInfo.InvariantCulture));
 
         if (includeSecrets)
         {

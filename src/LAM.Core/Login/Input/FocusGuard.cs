@@ -57,6 +57,18 @@ public sealed class FocusGuard
     /// owner cannot be resolved at all. Failing closed matters here: a guard that waved through an
     /// unknown window would be worse than having no guard, because it reads as protection.
     /// </summary>
+    /// <summary>
+    /// Only the Riot Client login shell processes may receive synthetic credentials. LeagueClient
+    /// processes are deliberately excluded so a password can never be typed into in-game chat.
+    /// </summary>
+    private static readonly string[] LoginShellProcesses =
+    [
+        "Riot Client",
+        "RiotClientServices",
+        "RiotClientUx",
+        "RiotClientUxRender",
+    ];
+
     internal bool IsAcceptable(uint processId)
     {
         if (!_enabled) return true;
@@ -65,7 +77,7 @@ public sealed class FocusGuard
         var name = _resolveProcessName(processId);
         if (string.IsNullOrEmpty(name)) return false;
 
-        return RiotProcessManager.ClientProcesses
+        return LoginShellProcesses
             .Any(client => string.Equals(client, name, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -105,7 +117,7 @@ public sealed class FocusGuard
             using var process = Process.GetProcessById((int)processId);
             return process.ProcessName;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // Exited between the foreground query and this lookup, or not visible to us. Either way
             // we cannot vouch for it, and IsAcceptable treats null as a refusal.

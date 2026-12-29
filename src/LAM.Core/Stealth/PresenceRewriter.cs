@@ -56,7 +56,14 @@ public static class PresenceRewriter
 
         try
         {
-            presence = XElement.Parse(stanza, LoadOptions.PreserveWhitespace);
+            var settings = new System.Xml.XmlReaderSettings
+            {
+                DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                MaxCharactersInDocument = 512_000,
+                IgnoreWhitespace = false,
+            };
+            using var reader = System.Xml.XmlReader.Create(new StringReader(stanza), settings);
+            presence = XElement.Load(reader, LoadOptions.PreserveWhitespace);
         }
         catch (System.Xml.XmlException)
         {
@@ -73,29 +80,29 @@ public static class PresenceRewriter
         if (presence.Attribute("to") is not null)
             return lobbyChat ? PresenceOutcome.Forward : PresenceOutcome.Dropped;
 
+        var ns = presence.Name.Namespace;
         var target = mode == StealthMode.Mobile ? "mobile" : "offline";
 
-        presence.Element("show")?.ReplaceNodes(target);
+        presence.Element(ns + "show")?.ReplaceNodes(target);
 
-        var league = presence.Element("games")?.Element("league_of_legends");
-        league?.Element("st")?.ReplaceNodes(target);
+        var games = presence.Element(ns + "games");
+        var league = games?.Element(ns + "league_of_legends");
+        league?.Element(ns + "st")?.ReplaceNodes(target);
 
         // The rich-presence blob: queue, tier, champion, game state. It is the detail the mode is
         // meant to hide, and it is simpler and safer to drop it wholesale than to edit its contents.
-        presence.Element("status")?.Remove();
-
-        var games = presence.Element("games");
+        presence.Element(ns + "status")?.Remove();
 
         if (games is not null)
         {
-            foreach (var name in OtherGames) games.Element(name)?.Remove();
+            foreach (var name in OtherGames) games.Element(ns + name)?.Remove();
         }
 
         if (mode == StealthMode.Mobile)
         {
             // Keep the League node so the mobile icon shows, but strip the payload inside it.
-            league?.Element("p")?.Remove();
-            league?.Element("m")?.Remove();
+            league?.Element(ns + "p")?.Remove();
+            league?.Element(ns + "m")?.Remove();
         }
         else
         {

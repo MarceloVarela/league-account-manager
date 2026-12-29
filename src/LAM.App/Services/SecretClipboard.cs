@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -7,17 +8,6 @@ namespace LAM.App.Services;
 
 /// <summary>
 /// Copies a secret to the clipboard so that it does not outlive its use.
-///
-/// Two problems with a plain <c>Clipboard.SetText</c> for a password:
-///
-///  * Windows clipboard history keeps it, and Cloud Clipboard will happily sync it to other machines
-///    signed into the same Microsoft account. A password from an encrypted local vault would then
-///    exist, in plaintext, somewhere the vault has no say over.
-///  * It stays there until something else replaces it, which may be hours.
-///
-/// Both are addressed here: the two documented exclusion formats tell Windows not to record or roam
-/// the entry, and the clipboard is cleared afterwards — but only if the secret is still the thing on
-/// it, so clearing never destroys something the user copied in the meantime.
 /// </summary>
 public static class SecretClipboard
 {
@@ -28,33 +18,81 @@ public static class SecretClipboard
     private const string CanIncludeInHistory = "CanIncludeInClipboardHistory";
     private const string CanUploadToCloud = "CanUploadToCloudClipboard";
 
+    private static readonly object Gate = new();
+    private static CancellationTokenSource? _pendingClear;
+    private static string? _activeSecret;
+
     /// <summary>
-    /// Puts a secret on the clipboard, excluded from history, and clears it after a delay.
-    ///
-    /// Returns false if the clipboard was unavailable — another process can hold it open, and that
-    /// is a normal Windows condition rather than an error worth throwing over.
+    /// Puts a secret on the clipboard, excluded from history and cloud sync, and clears it after a delay.
     /// </summary>
     public static bool CopySecret(string secret, TimeSpan? lifetime = null)
     {
         if (!TrySetSecret(secret)) return false;
 
+        CancellationToken token;
+        lock (Gate)
+        {
+            _pendingClear?.Cancel();
+            _pendingClear?.Dispose();
+            _pendingClear = new CancellationTokenSource();
+            _activeSecret = secret;
+            token = _pendingClear.Token;
+        }
+
         var window = lifetime ?? DefaultLifetime;
-        _ = ClearAfterAsync(secret, window);
+        _ = ClearAfterAsync(secret, window, token);
 
         return true;
+    }
+
+    /// <summary>
+    /// Immediately clears the clipboard if it still holds the last secret copied by this app.
+    /// Called when the vault locks or the app exits so secrets never linger.
+    /// </summary>
+    public static void ClearNow()
+    {
+        string? secret;
+        lock (Gate)
+        {
+            _pendingClear?.Cancel();
+            _pendingClear?.Dispose();
+            _pendingClear = null;
+            secret = _activeSecret;
+            _activeSecret = null;
+        }
+
+        if (secret is null) return;
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
+
+        try
+        {
+            if (dispatcher.CheckAccess()) ClearIfMatches(secret);
+            else dispatcher.Invoke(() => ClearIfMatches(secret));
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException
+                                       or InvalidOperationException
+                                       or TaskCanceledException)
+        {
+            // Best effort during lock or shutdown.
+        }
     }
 
     private static bool TrySetSecret(string secret)
     {
         try
         {
+            // Windows expects 4-byte DWORDs (0 = false, 1 = true) for clipboard history/cloud flags.
+            using var excludeFlag = new MemoryStream(BitConverter.GetBytes(1));
+            using var disableHistory = new MemoryStream(BitConverter.GetBytes(0));
+            using var disableCloud = new MemoryStream(BitConverter.GetBytes(0));
+
             var data = new DataObject();
             data.SetText(secret);
-
-            // Any non-empty value works; Windows checks for the format's presence, not its contents.
-            data.SetData(ExcludeFromHistory, true);
-            data.SetData(CanIncludeInHistory, false);
-            data.SetData(CanUploadToCloud, false);
+            data.SetData(ExcludeFromHistory, excludeFlag, autoConvert: false);
+            data.SetData(CanIncludeInHistory, disableHistory, autoConvert: false);
+            data.SetData(CanUploadToCloud, disableCloud, autoConvert: false);
 
             Clipboard.SetDataObject(data, copy: true);
             return true;
@@ -65,25 +103,23 @@ public static class SecretClipboard
         }
     }
 
-    /// <summary>
-    /// Clears the clipboard, but only while it still holds the secret.
-    ///
-    /// The check matters: between copying a password and this firing, the user may well have copied
-    /// something else, and wiping that would be a small betrayal every time it happened.
-    /// </summary>
-    private static async Task ClearAfterAsync(string secret, TimeSpan lifetime)
+    private static async Task ClearAfterAsync(string secret, TimeSpan lifetime, CancellationToken cancellationToken)
     {
-        await Task.Delay(lifetime);
+        try
+        {
+            await Task.Delay(lifetime, cancellationToken);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
 
         try
         {
-            await Application.Current.Dispatcher.InvokeAsync(() =>
-            {
-                if (!Clipboard.ContainsText()) return;
-                if (Clipboard.GetText() != secret) return;
-
-                Clipboard.Clear();
-            });
+            await dispatcher.InvokeAsync(() => ClearIfMatches(secret));
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException
                                        or InvalidOperationException
@@ -91,5 +127,20 @@ public static class SecretClipboard
         {
             // A clipboard we cannot read is one we should not clear.
         }
+        finally
+        {
+            lock (Gate)
+            {
+                if (_activeSecret == secret) _activeSecret = null;
+            }
+        }
+    }
+
+    private static void ClearIfMatches(string secret)
+    {
+        if (!Clipboard.ContainsText()) return;
+        if (Clipboard.GetText() != secret) return;
+
+        Clipboard.Clear();
     }
 }

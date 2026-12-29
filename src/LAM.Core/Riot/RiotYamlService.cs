@@ -192,7 +192,7 @@ public sealed class RiotYamlService
     public void WritePrivateSettings(string yaml)
     {
         Directory.CreateDirectory(_paths.RiotClientDataDirectory);
-        BackupOnce(_paths.PrivateSettingsFile);
+        // Never copy PrivateSettings to an unencrypted .original backup: it holds live OAuth tokens.
         AtomicWrite(_paths.PrivateSettingsFile, yaml);
     }
 
@@ -236,8 +236,20 @@ public sealed class RiotYamlService
     /// <summary>Marks the client as willing to persist the next login ("Stay signed in").</summary>
     public void EnableSessionPersistence()
     {
-        var text = ReadPrivateSettings();
-        var root = text is null ? new YamlMappingNode() : ParseMapping(text) ?? new YamlMappingNode();
+        YamlMappingNode root;
+        if (File.Exists(_paths.PrivateSettingsFile))
+        {
+            var text = ReadPrivateSettings();
+            if (text is null) return;
+            var parsed = ParseMapping(text);
+            if (parsed is null) return;
+            root = parsed;
+        }
+        else
+        {
+            root = new YamlMappingNode();
+        }
+
         SetPlain(root, "true", "riot-login", "persist");
         WritePrivateSettings(Serialise(root));
     }
@@ -337,10 +349,10 @@ public sealed class RiotYamlService
     /// and carrying one account's copy across would make Riot see a different device per account —
     /// which means an emailed verification code on every switch.
     /// </summary>
-    public void RestoreSession(string savedYaml)
+    public bool RestoreSession(string savedYaml)
     {
         var saved = ParseMapping(savedYaml);
-        if (saved is null) return;
+        if (saved is null) return false;
 
         var liveText = ReadPrivateSettings();
         var live = liveText is null ? null : ParseMapping(liveText);
@@ -350,16 +362,40 @@ public sealed class RiotYamlService
             // Nothing to merge into; the saved file carries its own device id and is better than
             // refusing to sign in.
             WritePrivateSettings(savedYaml);
-            return;
+            return true;
         }
 
         var pslKey = new YamlScalarNode("psl");
         if (saved.Children.TryGetValue(pslKey, out var savedPsl))
             live.Children[pslKey] = savedPsl;
 
+        // Replace legacy session cookies while keeping this machine's tdid device cookie intact.
+        var authKey = new YamlScalarNode("rso-authenticator");
+        var tdidKey = new YamlScalarNode("tdid");
+        YamlNode? liveTdid = null;
+        if (live.Children.TryGetValue(authKey, out var liveAuthNode)
+            && liveAuthNode is YamlMappingNode liveAuth)
+        {
+            liveAuth.Children.TryGetValue(tdidKey, out liveTdid);
+            liveAuth.Children.Clear();
+            if (liveTdid is not null) liveAuth.Children[tdidKey] = liveTdid;
+
+            if (saved.Children.TryGetValue(authKey, out var savedAuthNode)
+                && savedAuthNode is YamlMappingNode savedAuth)
+            {
+                foreach (var name in SessionCookieNames)
+                {
+                    var key = new YamlScalarNode(name);
+                    if (savedAuth.Children.TryGetValue(key, out var cookie))
+                        liveAuth.Children[key] = cookie;
+                }
+            }
+        }
+
         SetPlain(live, "true", "riot-login", "persist");
 
         WritePrivateSettings(Serialise(live));
+        return true;
     }
 
     // ---- file plumbing ----------------------------------------------------
@@ -388,12 +424,25 @@ public sealed class RiotYamlService
 
     private static void AtomicWrite(string path, string contents)
     {
-        var tmp = path + ".lam-tmp";
-        File.WriteAllText(tmp, contents);
+        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".lam-tmp";
+        try
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(contents);
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
 
-        if (File.Exists(path))
-            File.Replace(tmp, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
-        else
-            File.Move(tmp, path);
+            if (File.Exists(path))
+                File.Replace(tmp, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            else
+                File.Move(tmp, path);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 }

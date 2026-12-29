@@ -51,9 +51,13 @@ public sealed class LoginTrace
     {
         if (_path is null) return;
 
-        var line = message.Length == 0
+        var clean = message.Length == 0
             ? string.Empty
-            : DateTimeOffset.Now.ToString("HH:mm:ss.fff") + "  " + message;
+            : message.Replace('\r', ' ').Replace('\n', ' ');
+
+        var line = clean.Length == 0
+            ? string.Empty
+            : DateTimeOffset.Now.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + "  " + clean;
 
         lock (_gate)
         {

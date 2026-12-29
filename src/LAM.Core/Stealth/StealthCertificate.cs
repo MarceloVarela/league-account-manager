@@ -187,34 +187,44 @@ public sealed class StealthCertificate
     /// </summary>
     public static StealthCertificateInfo Describe(byte[]? embedded, string cachePath, string expectedHost)
     {
-        var leaf = LaterOf(
-            QuietLeaf(embedded, expectedHost),
-            QuietLeaf(ReadFileQuiet(cachePath), expectedHost));
+        var embeddedExpiry = QuietExpiry(embedded, expectedHost);
+        var cachedExpiry = QuietExpiry(ReadFileQuiet(cachePath), expectedHost);
 
-        if (leaf is null) return new StealthCertificateInfo(StealthCertificateStatus.Missing, null);
+        var notAfter = LaterOf(embeddedExpiry, cachedExpiry);
+        if (notAfter is null) return new StealthCertificateInfo(StealthCertificateStatus.Missing, null);
 
-        var notAfter = leaf.NotAfter;
         var status =
-            notAfter <= DateTime.Now ? StealthCertificateStatus.Expired
-            : notAfter - DateTime.Now <= RefreshWhenUnder ? StealthCertificateStatus.ExpiringSoon
+            notAfter.Value <= DateTime.Now ? StealthCertificateStatus.Expired
+            : notAfter.Value - DateTime.Now <= RefreshWhenUnder ? StealthCertificateStatus.ExpiringSoon
             : StealthCertificateStatus.Valid;
 
-        return new StealthCertificateInfo(status, notAfter);
+        return new StealthCertificateInfo(status, notAfter.Value);
     }
 
-    /// <summary>The matching, private-key-bearing leaf of a PKCS#12 blob, or null — quietly (no trace).</summary>
-    private static X509Certificate2? QuietLeaf(byte[]? blob, string expectedHost)
+    /// <summary>
+    /// Reads only the matching leaf's expiry using an ephemeral key set and disposes every loaded
+    /// certificate immediately so inspecting settings never leaks private key files on disk.
+    /// </summary>
+    private static DateTime? QuietExpiry(byte[]? blob, string expectedHost)
     {
         if (blob is null || blob.Length == 0) return null;
 
         try
         {
             var all = X509CertificateLoader.LoadPkcs12Collection(
-                blob, password: null, X509KeyStorageFlags.DefaultKeySet);
+                blob, password: null, X509KeyStorageFlags.EphemeralKeySet);
 
-            foreach (var certificate in all)
+            try
             {
-                if (certificate.HasPrivateKey && HasDnsName(certificate, expectedHost)) return certificate;
+                foreach (var certificate in all)
+                {
+                    if (certificate.HasPrivateKey && HasDnsName(certificate, expectedHost))
+                        return certificate.NotAfter;
+                }
+            }
+            finally
+            {
+                foreach (var certificate in all) certificate.Dispose();
             }
 
             return null;
@@ -225,12 +235,12 @@ public sealed class StealthCertificate
         }
     }
 
-    private static X509Certificate2? LaterOf(X509Certificate2? left, X509Certificate2? right)
+    private static DateTime? LaterOf(DateTime? left, DateTime? right)
     {
         if (left is null) return right;
         if (right is null) return left;
 
-        return right.NotAfter > left.NotAfter ? right : left;
+        return right.Value > left.Value ? right : left;
     }
 
     private void WriteCache(byte[] blob)
@@ -238,7 +248,9 @@ public sealed class StealthCertificate
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_cachePath) ?? ".");
-            File.WriteAllBytes(_cachePath, blob);
+            var tmp = _cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllBytes(tmp, blob);
+            File.Move(tmp, _cachePath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -248,14 +260,17 @@ public sealed class StealthCertificate
 
     private async Task<byte[]?> FetchAsync(CancellationToken cancellationToken)
     {
+        const long MaxCertificateBytes = 1024 * 1024;
         try
         {
-            using var response = await _http.GetAsync(_refreshUrl, cancellationToken);
+            using var response = await _http.GetAsync(_refreshUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (!response.IsSuccessStatusCode) return null;
+            if (response.Content.Headers.ContentLength > MaxCertificateBytes) return null;
 
-            return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            return bytes.Length <= MaxCertificateBytes ? bytes : null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
             _trace?.Invoke("could not fetch a fresh stealth certificate (" + ex.GetType().Name + ")");
             return null;

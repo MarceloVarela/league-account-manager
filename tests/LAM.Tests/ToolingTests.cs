@@ -187,9 +187,19 @@ public sealed class ClientRepairTests : IDisposable
     [Fact]
     public void A_lockfile_naming_a_live_process_is_not_stale()
     {
-        var path = Lockfile("LeagueClient:" + Environment.ProcessId + ":52001:abcdef:https");
+        var currentName = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+        var path = Lockfile(currentName + ":" + Environment.ProcessId + ":52001:abcdef:https");
 
         Assert.False(ClientRepair.IsLockfileStale(path));
+    }
+
+    [Fact]
+    public void A_lockfile_whose_pid_was_reused_by_an_unrelated_process_is_stale()
+    {
+        // Current process is testhost, not LeagueClient — simulates Windows reusing an old PID.
+        var path = Lockfile("LeagueClient:" + Environment.ProcessId + ":52001:abcdef:https");
+
+        Assert.True(ClientRepair.IsLockfileStale(path));
     }
 
     [Fact]

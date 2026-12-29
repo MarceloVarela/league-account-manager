@@ -53,35 +53,46 @@ public sealed class ClientConfigProxy : IDisposable
         _localHost = localHost;
         _chatPort = chatPort;
         _trace = trace;
-        _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        _http = http ?? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
+        {
+            Timeout = TimeSpan.FromSeconds(20),
+        };
     }
 
-    /// <summary>
-    /// Binds a loopback port and starts serving.
-    ///
-    /// Returns false rather than throwing: a proxy that cannot bind means signing in WITHOUT stealth,
-    /// which is a lost convenience, not a failed sign-in.
-    /// </summary>
     public bool TryStart()
     {
-        try
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            Port = FreePort();
+            try
+            {
+                Port = FreePort();
 
-            _listener.Prefixes.Add("http://127.0.0.1:" + Port + "/");
-            _listener.Start();
+                _listener.Prefixes.Clear();
+                _listener.Prefixes.Add("http://127.0.0.1:" + Port + "/");
+                _listener.Start();
 
-            _running = new CancellationTokenSource();
-            _ = Task.Run(() => AcceptAsync(_running.Token));
+                _running = new CancellationTokenSource();
+                _ = Task.Run(() => AcceptAsync(_running.Token));
 
-            _trace?.Invoke("config proxy listening on 127.0.0.1:" + Port);
-            return true;
+                _trace?.Invoke("config proxy listening on 127.0.0.1:" + Port);
+                return true;
+            }
+            catch (Exception ex) when (ex is HttpListenerException or SocketException)
+            {
+                if (attempt == 2)
+                {
+                    _trace?.Invoke("config proxy could not start (" + ex.GetType().Name + ")");
+                    return false;
+                }
+            }
+            catch (ObjectDisposedException ex)
+            {
+                _trace?.Invoke("config proxy could not start (" + ex.GetType().Name + ")");
+                return false;
+            }
         }
-        catch (Exception ex) when (ex is HttpListenerException or SocketException or ObjectDisposedException)
-        {
-            _trace?.Invoke("config proxy could not start (" + ex.GetType().Name + ")");
-            return false;
-        }
+
+        return false;
     }
 
     private static int FreePort()
@@ -119,8 +130,11 @@ public sealed class ClientConfigProxy : IDisposable
     {
         try
         {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get, Upstream + (context.Request.RawUrl ?? "/"));
+            var pathAndQuery = context.Request.Url?.PathAndQuery ?? "/";
+            if (!pathAndQuery.StartsWith('/')) pathAndQuery = "/" + pathAndQuery;
+            var targetUri = new Uri(new Uri(Upstream), pathAndQuery);
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, targetUri);
 
             foreach (var name in Forwarded)
             {
@@ -131,7 +145,7 @@ public sealed class ClientConfigProxy : IDisposable
             using var response = await _http.SendAsync(request, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
-            var patched = TryPatch(body, context.Request.Headers["authorization"], cancellationToken);
+            var patched = await TryPatchAsync(body, context.Request.Headers["authorization"], cancellationToken);
 
             var bytes = System.Text.Encoding.UTF8.GetBytes(patched ?? body);
 
@@ -143,7 +157,7 @@ public sealed class ClientConfigProxy : IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
                                        or HttpListenerException or ObjectDisposedException
-                                       or System.IO.IOException)
+                                       or UriFormatException or System.IO.IOException)
         {
             // Never trace the body or the header: both carry the account's token.
             _trace?.Invoke("config request failed (" + ex.GetType().Name + ")");
@@ -154,9 +168,10 @@ public sealed class ClientConfigProxy : IDisposable
         }
     }
 
-    private string? TryPatch(string body, string? authorization, CancellationToken cancellationToken)
+    private async Task<string?> TryPatchAsync(string body, string? authorization, CancellationToken cancellationToken)
     {
-        var affinity = ClientConfigPatch.ReadAffinity(ReadPasToken(authorization, cancellationToken));
+        var pasToken = await ReadPasTokenAsync(authorization, cancellationToken);
+        var affinity = ClientConfigPatch.ReadAffinity(pasToken);
 
         var patched = ClientConfigPatch.Patch(body, affinity, _localHost, _chatPort());
         if (patched is not { } result) return null;
@@ -171,14 +186,7 @@ public sealed class ClientConfigProxy : IDisposable
         return result.Json;
     }
 
-    /// <summary>
-    /// Asks Riot which region this player's chat lives in.
-    ///
-    /// Best-effort by design: without it the plain <c>chat.host</c> is used, which is right for most
-    /// players anyway. Synchronous here because it happens inside one config request and the client is
-    /// waiting on the response.
-    /// </summary>
-    private string? ReadPasToken(string? authorization, CancellationToken cancellationToken)
+    private async Task<string?> ReadPasTokenAsync(string? authorization, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(authorization)) return null;
 
@@ -187,10 +195,10 @@ public sealed class ClientConfigProxy : IDisposable
             using var request = new HttpRequestMessage(HttpMethod.Get, PasUrl);
             request.Headers.TryAddWithoutValidation("authorization", authorization);
 
-            using var response = _http.Send(request, cancellationToken);
+            using var response = await _http.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode) return null;
 
-            return response.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult().Trim('"');
+            return (await response.Content.ReadAsStringAsync(cancellationToken)).Trim('"');
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
                                        or InvalidOperationException)

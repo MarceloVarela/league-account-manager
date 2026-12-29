@@ -120,7 +120,7 @@ public sealed class StealthSession : IDisposable
         {
             var addresses = Dns.GetHostAddresses(host);
 
-            if (addresses.Any(IPAddress.IsLoopback)) return true;
+            if (addresses.Length > 0 && addresses.All(IPAddress.IsLoopback)) return true;
 
             trace?.Invoke("stealth unavailable: " + host + " does not resolve to this machine. "
                           + "Some DNS providers will not return that answer; try 1.1.1.1 or 8.8.8.8.");

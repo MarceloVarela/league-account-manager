@@ -117,7 +117,7 @@ public sealed class TrayIcon : IDisposable
     {
         try
         {
-            var stream = Application.GetResourceStream(
+            using var stream = Application.GetResourceStream(
                 new Uri("pack://application:,,,/Assets/hextech.ico"))?.Stream;
 
             if (stream is not null) return new Icon(stream, new Size(16, 16));
@@ -142,6 +142,11 @@ public sealed class TrayIcon : IDisposable
     public void Dispose()
     {
         _icon.Visible = false;
+        _icon.ContextMenuStrip?.Dispose();
+        _icon.ContextMenuStrip = null;
+        var icon = _icon.Icon;
+        _icon.Icon = null;
+        if (icon is not null && !ReferenceEquals(icon, SystemIcons.Application)) icon.Dispose();
         _icon.Dispose();
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Windows;
+using LAM.App.Services;
 using LAM.Core.Model;
 using LAM.Core.Recovery;
 using Microsoft.Win32;
@@ -31,14 +32,25 @@ public partial class RecoverySheetWindow : Window
     {
         try
         {
-            Clipboard.SetText(SheetText.Text);
             if (IncludeSecretsBox.IsChecked == true)
             {
+                if (!SecretClipboard.CopySecret(SheetText.Text))
+                {
+                    Dialog.Say(
+                        this,
+                        "Could not copy",
+                        "The Windows clipboard is currently busy. Try again in a moment.");
+                    return;
+                }
+
                 Dialog.Say(
                     this,
                     "Copied",
-                    "Copied — including passwords. Anything on the clipboard can be read by other " +
-                    "programs, so paste it where you need it and then copy something else.");
+                    "Copied — including passwords. Excluded from clipboard history and cleared automatically in 45 seconds.");
+            }
+            else
+            {
+                Clipboard.SetText(SheetText.Text);
             }
         }
         catch (Exception ex)

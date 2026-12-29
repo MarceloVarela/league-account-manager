@@ -180,7 +180,8 @@ public sealed class RankInfo
     /// </summary>
     public int PlacementsRemaining { get; set; }
 
-    public bool IsRanked => !string.Equals(Tier, "UNRANKED", StringComparison.OrdinalIgnoreCase);
+    public bool IsRanked => !string.IsNullOrWhiteSpace(Tier)
+                            && !string.Equals(Tier, "UNRANKED", StringComparison.OrdinalIgnoreCase);
 
     public int Games => Wins + Losses;
 

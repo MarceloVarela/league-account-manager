@@ -72,6 +72,8 @@ public sealed record VaultHeader
             throw new VaultFormatException("Not a vault file (bad magic).");
 
         var version = bytes[4];
+        if (version == 0)
+            throw new VaultFormatException("Invalid vault format version 0.");
         if (version > CurrentVersion)
             throw new VaultFormatException(
                 $"Vault was written by a newer version of the app (format v{version}, this build reads v{CurrentVersion}).");
@@ -79,6 +81,10 @@ public sealed record VaultHeader
         var kdf = (KdfId)bytes[5];
         if (!Enum.IsDefined(kdf))
             throw new VaultFormatException($"Unknown key-derivation function id {bytes[5]}.");
+
+        var flags = (VaultFlags)bytes[40];
+        if ((flags & ~VaultFlags.DpapiWrapped) != 0)
+            throw new VaultFormatException($"Unknown vault header flags 0x{bytes[40]:X2}.");
 
         return new VaultHeader
         {
@@ -89,7 +95,7 @@ public sealed record VaultHeader
             Parallelism = bytes[11],
             Salt = bytes.Slice(12, 16).ToArray(),
             Nonce = bytes.Slice(28, 12).ToArray(),
-            Flags = (VaultFlags)bytes[40],
+            Flags = flags,
             BodyLength = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(41, 4)),
         };
     }

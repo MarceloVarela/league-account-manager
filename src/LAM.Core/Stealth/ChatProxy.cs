@@ -95,7 +95,7 @@ public sealed class ChatProxy : IDisposable
 
             try
             {
-                await relay.ToServer.WriteAsync(
+                await relay.WriteToServerAsync(
                     Encoding.UTF8.GetBytes(outcome.Replacement ?? presence), cancellationToken);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException
@@ -108,12 +108,35 @@ public sealed class ChatProxy : IDisposable
     }
 
     /// <summary>One live client connection, and the last thing it said about itself.</summary>
-    private sealed class Relay
+    private sealed class Relay : IDisposable
     {
+        private readonly SemaphoreSlim _serverWrite = new(1, 1);
+        private readonly SemaphoreSlim _clientWrite = new(1, 1);
+
         public required SslStream ToServer { get; init; }
         public required SslStream ToClient { get; init; }
         public string? LastPresence { get; set; }
         public FakeFriend Friend { get; } = new();
+
+        public async Task WriteToServerAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        {
+            await _serverWrite.WaitAsync(cancellationToken);
+            try { await ToServer.WriteAsync(data, cancellationToken); }
+            finally { _serverWrite.Release(); }
+        }
+
+        public async Task WriteToClientAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        {
+            await _clientWrite.WaitAsync(cancellationToken);
+            try { await ToClient.WriteAsync(data, cancellationToken); }
+            finally { _clientWrite.Release(); }
+        }
+
+        public void Dispose()
+        {
+            _serverWrite.Dispose();
+            _clientWrite.Dispose();
+        }
     }
 
     /// <summary>
@@ -201,21 +224,27 @@ public sealed class ChatProxy : IDisposable
             // socket cannot leave the other side blocked in a read forever.
             using var pair = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-            var relay = new Relay { ToServer = toServer, ToClient = fromClient };
+            using var relay = new Relay { ToServer = toServer, ToClient = fromClient };
             lock (_live) _live.Add(relay);
 
-            var outbound = PumpOutboundAsync(relay, fromClient, toServer, pair.Token);
-            var inbound = PumpInboundAsync(relay, toServer, fromClient, pair.Token);
+            try
+            {
+                var outbound = PumpOutboundAsync(relay, fromClient, pair.Token);
+                var inbound = PumpInboundAsync(relay, toServer, pair.Token);
 
-            await Task.WhenAny(outbound, inbound);
-            await pair.CancelAsync();
+                await Task.WhenAny(outbound, inbound);
+                await pair.CancelAsync();
 
-            await Task.WhenAll(Quietly(outbound), Quietly(inbound));
-
-            lock (_live) _live.Remove(relay);
+                await Task.WhenAll(Quietly(outbound), Quietly(inbound));
+            }
+            finally
+            {
+                lock (_live) _live.Remove(relay);
+            }
         }
         catch (Exception ex) when (ex is IOException or SocketException or AuthenticationException
-                                       or OperationCanceledException or ObjectDisposedException)
+                                       or OperationCanceledException or ObjectDisposedException
+                                       or InvalidOperationException)
         {
             _trace?.Invoke("chat connection ended (" + ex.GetType().Name + ")");
         }
@@ -233,11 +262,11 @@ public sealed class ChatProxy : IDisposable
     private static async Task Quietly(Task task)
     {
         try { await task; }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     /// <summary>Client to server: the only direction that gets edited.</summary>
-    private async Task PumpOutboundAsync(Relay relay, SslStream from, SslStream to,
+    private async Task PumpOutboundAsync(Relay relay, SslStream from,
         CancellationToken cancellationToken)
     {
         var buffer = new byte[16 * 1024];
@@ -257,7 +286,7 @@ public sealed class ChatProxy : IDisposable
             if (stanzas.Count == 0)
             {
                 if (!splitter.HasPending && IsPureWhitespace(buffer, read))
-                    await to.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    await relay.WriteToServerAsync(buffer.AsMemory(0, read), cancellationToken);
                 continue;
             }
 
@@ -282,7 +311,7 @@ public sealed class ChatProxy : IDisposable
                 // the room never hears about it.
                 if (outcome.Drop) continue;
 
-                await to.WriteAsync(
+                await relay.WriteToServerAsync(
                     Encoding.UTF8.GetBytes(outcome.Replacement ?? stanza), cancellationToken);
             }
         }
@@ -295,7 +324,7 @@ public sealed class ChatProxy : IDisposable
     /// would otherwise be missed — which is precisely how the reference implementation ends up with
     /// no fake friend and no explanation.
     /// </summary>
-    private async Task PumpInboundAsync(Relay relay, SslStream from, SslStream to,
+    private async Task PumpInboundAsync(Relay relay, SslStream from,
         CancellationToken cancellationToken)
     {
         var buffer = new byte[16 * 1024];
@@ -310,7 +339,7 @@ public sealed class ChatProxy : IDisposable
             if (stanzas.Count == 0)
             {
                 if (!splitter.HasPending && IsPureWhitespace(buffer, read))
-                    await to.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    await relay.WriteToClientAsync(buffer.AsMemory(0, read), cancellationToken);
                 continue;
             }
 
@@ -318,13 +347,13 @@ public sealed class ChatProxy : IDisposable
             {
                 var injected = relay.Friend.Inject(stanza);
 
-                await to.WriteAsync(Encoding.UTF8.GetBytes(injected ?? stanza), cancellationToken);
+                await relay.WriteToClientAsync(Encoding.UTF8.GetBytes(injected ?? stanza), cancellationToken);
 
                 // The client discards presence from a JID it does not know yet, so this can only be
                 // sent once the roster carrying it has already gone out.
                 if (injected is not null)
                 {
-                    await to.WriteAsync(
+                    await relay.WriteToClientAsync(
                         Encoding.UTF8.GetBytes(relay.Friend.Presence()), cancellationToken);
 
                     if (_shouldGreet())
@@ -492,7 +521,7 @@ public sealed class ChatProxy : IDisposable
 
         try
         {
-            await relay.ToClient.WriteAsync(
+            await relay.WriteToClientAsync(
                 Encoding.UTF8.GetBytes(relay.Friend.Say(text, replyToStanza)), cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException

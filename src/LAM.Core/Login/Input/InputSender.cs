@@ -67,8 +67,9 @@ public sealed class InputSender
     {
         cancellationToken.ThrowIfCancellationRequested();
         _guard.Verify();
-        SendVirtualKey(virtualKey, keyUp: false);
-        SendVirtualKey(virtualKey, keyUp: true);
+        Send(
+            NewKeyboardInput(virtualKey, 0, 0u),
+            NewKeyboardInput(virtualKey, 0, NativeInput.KeyEventKeyUp));
         await DelayAsync(cancellationToken);
     }
 
@@ -84,11 +85,15 @@ public sealed class InputSender
     /// </summary>
     public async Task ClearFieldAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _guard.Verify();
-        SendVirtualKey(NativeInput.VkControl, keyUp: false);
-        SendVirtualKey(NativeInput.VkA, keyUp: false);
-        SendVirtualKey(NativeInput.VkA, keyUp: true);
-        SendVirtualKey(NativeInput.VkControl, keyUp: true);
+        // Send the full Ctrl+A press/release in a single atomic SendInput batch so Ctrl can never
+        // be left stuck down if focus is lost or input is blocked mid-chord.
+        Send(
+            NewKeyboardInput(NativeInput.VkControl, 0, 0u),
+            NewKeyboardInput(NativeInput.VkA, 0, 0u),
+            NewKeyboardInput(NativeInput.VkA, 0, NativeInput.KeyEventKeyUp),
+            NewKeyboardInput(NativeInput.VkControl, 0, NativeInput.KeyEventKeyUp));
         await DelayAsync(cancellationToken);
 
         const ushort vkDelete = 0x2E;

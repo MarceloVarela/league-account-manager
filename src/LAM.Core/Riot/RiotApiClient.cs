@@ -53,8 +53,12 @@ public sealed class RiotApiClient : IDisposable
         var platform = RiotRegions.PlatformFor(region) ?? "br1";
         var url = "https://" + platform + ".api.riotgames.com/lol/status/v4/platform-data";
 
+        var apiKey = _apiKey.Value.Trim();
+        if (apiKey.Any(c => c < 0x20 || c > 0x7E))
+            throw new RiotApiKeyRejectedException(401, Describe(url), string.Empty);
+
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Add("X-Riot-Token", _apiKey.Value);
+        request.Headers.Add("X-Riot-Token", apiKey);
 
         try
         {
@@ -318,8 +322,12 @@ public sealed class RiotApiClient : IDisposable
     {
         await _limiter.WaitAsync(cancellationToken);
 
+        var apiKey = _apiKey.Value.Trim();
+        if (apiKey.Any(c => c < 0x20 || c > 0x7E))
+            throw new RiotApiKeyRejectedException(401, Describe(url), string.Empty);
+
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Add("X-Riot-Token", _apiKey.Value);
+        request.Headers.Add("X-Riot-Token", apiKey);
 
         try
         {
@@ -378,13 +386,33 @@ public sealed class RiotApiClient : IDisposable
     private static string Describe(string url)
     {
         var uri = new Uri(url);
-        var path = uri.AbsolutePath;
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var redactNext = 0;
 
-        var lastSlash = path.LastIndexOf('/');
-        if (lastSlash > 0 && path.Length - lastSlash > 20)
-            path = path[..(lastSlash + 9)] + "…";
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (redactNext > 0)
+            {
+                segments[i] = "<redacted>";
+                redactNext--;
+                continue;
+            }
 
-        return uri.Host + path;
+            if (segments[i].Equals("by-puuid", StringComparison.OrdinalIgnoreCase))
+            {
+                redactNext = 1;
+            }
+            else if (segments[i].Equals("by-riot-id", StringComparison.OrdinalIgnoreCase))
+            {
+                redactNext = 2;
+            }
+            else if (segments[i].Length > 20)
+            {
+                segments[i] = segments[i][..8] + "…";
+            }
+        }
+
+        return uri.Host + "/" + string.Join('/', segments);
     }
 
     private static string? ReadString(JsonElement root, string name)

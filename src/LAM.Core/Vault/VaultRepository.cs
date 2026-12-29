@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -125,16 +126,19 @@ public sealed class VaultRepository
 
     private (byte[] File, VaultHeader Header) ReadFile()
     {
-        if (!_paths.VaultExists)
+        var info = new FileInfo(_paths.VaultFile);
+        if (!info.Exists)
             throw new FileNotFoundException("No vault found.", _paths.VaultFile);
+        if (info.Length > VaultCrypto.MaxVaultFileBytes)
+            throw new VaultFormatException("Vault file exceeds the maximum supported size.");
 
         var file = File.ReadAllBytes(_paths.VaultFile);
         var header = VaultHeader.Parse(file);
 
         var expected = VaultHeader.Size + (long)header.BodyLength;
-        if (file.LongLength < expected)
+        if (file.LongLength != expected)
             throw new VaultFormatException(
-                "Vault is truncated: header declares " + expected + " bytes, file is " + file.LongLength + ".");
+                "Vault size mismatch: header declares " + expected + " bytes, file is " + file.LongLength + ".");
 
         return (file, header);
     }
@@ -160,24 +164,32 @@ public sealed class VaultRepository
         AtomicWrite(_paths.VaultFile, image);
     }
 
-    private static void AtomicWrite(string path, byte[] contents)
+    internal static void AtomicWrite(string path, byte[] contents)
     {
-        var tmp = path + ".tmp";
-        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            stream.Write(contents);
-            stream.Flush(flushToDisk: true);
-        }
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(contents);
+                stream.Flush(flushToDisk: true);
+            }
 
-        if (File.Exists(path))
-        {
-            // File.Replace swaps the inode atomically, so a crash lands on one of the two complete
-            // files and never on a half-written one.
-            File.Replace(tmp, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            if (File.Exists(path))
+            {
+                // File.Replace swaps the inode atomically, so a crash lands on one of the two complete
+                // files and never on a half-written one.
+                File.Replace(tmp, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(tmp, path);
+            }
         }
-        else
+        catch
         {
-            File.Move(tmp, path);
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
         }
     }
 
@@ -185,15 +197,14 @@ public sealed class VaultRepository
     {
         if (keep <= 0 || !_paths.VaultExists) return;
 
-        Directory.CreateDirectory(_paths.BackupDirectory);
-        var stamp = _clock.GetUtcNow().ToString("yyyyMMdd-HHmmss");
-        var target = Path.Combine(_paths.BackupDirectory, "vault-" + stamp + ".dat");
-
         try
         {
+            Directory.CreateDirectory(_paths.BackupDirectory);
+            var stamp = _clock.GetUtcNow().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+            var target = Path.Combine(_paths.BackupDirectory, "vault-" + stamp + ".dat");
             File.Copy(_paths.VaultFile, target, overwrite: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A backup that cannot be written must not block the save that follows it — the live
             // write is the one that matters, and it is itself atomic.
@@ -205,15 +216,24 @@ public sealed class VaultRepository
 
     private void PruneBackups(int keep)
     {
-        var stale = new DirectoryInfo(_paths.BackupDirectory)
-            .GetFiles("vault-*.dat")
-            .OrderByDescending(f => f.Name, StringComparer.Ordinal)
-            .Skip(keep)
-            .ToList();
+        List<FileInfo> stale;
+        try
+        {
+            stale = new DirectoryInfo(_paths.BackupDirectory)
+                .GetFiles("vault-*.dat")
+                .OrderByDescending(f => f.Name, StringComparer.Ordinal)
+                .Skip(keep)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
 
         foreach (var file in stale)
         {
-            try { file.Delete(); } catch (IOException) { /* the next prune will get it */ }
+            try { file.Delete(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the next prune will get it */ }
         }
     }
 

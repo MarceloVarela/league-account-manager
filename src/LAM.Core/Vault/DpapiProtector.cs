@@ -21,7 +21,17 @@ public static class DpapiProtector
         Encoding.UTF8.GetBytes("LeagueAccountManager/v1/vault-body");
 
     public static byte[] Protect(ReadOnlySpan<byte> plaintext)
-        => ProtectedData.Protect(plaintext.ToArray(), Entropy, DataProtectionScope.CurrentUser);
+    {
+        var copy = plaintext.ToArray();
+        try
+        {
+            return ProtectedData.Protect(copy, Entropy, DataProtectionScope.CurrentUser);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+        }
+    }
 
     public static byte[] Unprotect(ReadOnlySpan<byte> ciphertext)
         => ProtectedData.Unprotect(ciphertext.ToArray(), Entropy, DataProtectionScope.CurrentUser);

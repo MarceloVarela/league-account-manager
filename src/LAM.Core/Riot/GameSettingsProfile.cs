@@ -99,7 +99,7 @@ public sealed class GameSettingsProfile
                 var source = Path.Combine(config, file);
                 if (!File.Exists(source)) continue;
 
-                File.Copy(source, Path.Combine(_profileDirectory, file), overwrite: true);
+                AtomicCopy(source, Path.Combine(_profileDirectory, file));
                 copied++;
             }
 
@@ -137,7 +137,11 @@ public sealed class GameSettingsProfile
 
         try
         {
-            CapturePristine(config);
+            if (!CapturePristine(config))
+            {
+                return SettingsResult.Failed(
+                    "Could not back up your original League settings, so nothing was overwritten.");
+            }
 
             var restored = 0;
             foreach (var file in SettingsFiles)
@@ -145,7 +149,7 @@ public sealed class GameSettingsProfile
                 var source = Path.Combine(_profileDirectory, file);
                 if (!File.Exists(source)) continue;
 
-                File.Copy(source, Path.Combine(config, file), overwrite: true);
+                AtomicCopy(source, Path.Combine(config, file));
                 restored++;
             }
 
@@ -176,7 +180,7 @@ public sealed class GameSettingsProfile
                 var source = Path.Combine(_pristineDirectory, file);
                 if (!File.Exists(source)) continue;
 
-                File.Copy(source, Path.Combine(config, file), overwrite: true);
+                AtomicCopy(source, Path.Combine(config, file));
                 reverted++;
             }
 
@@ -189,14 +193,29 @@ public sealed class GameSettingsProfile
         }
     }
 
+    private static void AtomicCopy(string source, string destination)
+    {
+        var tmp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.Copy(source, tmp, overwrite: false);
+            if (File.Exists(destination))
+                File.Replace(tmp, destination, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            else
+                File.Move(tmp, destination);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
     /// <summary>
     /// Copies each file aside the first time it is about to be modified, and never again.
-    ///
-    /// Never again is the important half: re-copying would overwrite the originals with whatever we
-    /// last wrote, and the revert would then restore our own changes rather than the user's real
-    /// settings — a backup that quietly stops being a backup.
+    /// Returns false if an existing original could not be backed up.
     /// </summary>
-    private void CapturePristine(string config)
+    private bool CapturePristine(string config)
     {
         Directory.CreateDirectory(_pristineDirectory);
 
@@ -207,9 +226,15 @@ public sealed class GameSettingsProfile
 
             if (!File.Exists(source) || File.Exists(target)) continue;
 
-            try { File.Copy(source, target); }
-            catch (IOException) { /* a missing safety copy must not block the operation it guards */ }
+            try { AtomicCopy(source, target); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _trace("could not back up pristine " + file + ": " + ex.Message);
+                return false;
+            }
         }
+
+        return true;
     }
 }
 

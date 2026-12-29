@@ -159,7 +159,28 @@ public sealed class FakeFriend
 
     /// <summary>Whether a stanza is addressed to the friend, and so must never reach Riot.</summary>
     public static bool IsForUs(string stanza)
-        => stanza.Contains(Jid, StringComparison.OrdinalIgnoreCase);
+    {
+        if (!stanza.Contains(Jid, StringComparison.OrdinalIgnoreCase)) return false;
+
+        try
+        {
+            var settings = new System.Xml.XmlReaderSettings
+            {
+                DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                MaxCharactersInDocument = 256_000,
+            };
+            using var reader = System.Xml.XmlReader.Create(new StringReader(stanza), settings);
+            var to = XElement.Load(reader).Attribute("to")?.Value;
+            if (string.IsNullOrEmpty(to)) return false;
+
+            return to.Equals(Jid, StringComparison.OrdinalIgnoreCase)
+                   || to.StartsWith(Jid + "/", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Reads a command out of a message.

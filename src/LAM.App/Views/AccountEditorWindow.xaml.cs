@@ -174,6 +174,7 @@ public partial class AccountEditorWindow : Window
         else
         {
             PasswordBox.Password = PasswordPlainBox.Text;
+            PasswordPlainBox.Clear();
             PasswordBox.Visibility = Visibility.Visible;
             PasswordPlainBox.Visibility = Visibility.Collapsed;
             RevealButton.Content = "Show";

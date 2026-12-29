@@ -54,7 +54,9 @@ public sealed class RiotPaths
     /// </summary>
     public static RiotPaths Discover(string? overridePath = null)
     {
-        if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath))
+        if (!string.IsNullOrWhiteSpace(overridePath)
+            && IsSafeLocalExecutable(overridePath, requireRiotName: false)
+            && File.Exists(overridePath))
             return new RiotPaths(overridePath, FindLeagueDirectory());
 
         var fromManifest = ReadManifest();
@@ -69,6 +71,20 @@ public sealed class RiotPaths
             fallback = @"C:\Riot Games\Riot Client\RiotClientServices.exe";
 
         return new RiotPaths(fallback, FindLeagueDirectory());
+    }
+
+    internal static bool IsSafeLocalExecutable(string path, bool requireRiotName)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        if (path.StartsWith(@"\\", StringComparison.Ordinal)) return false; // reject UNC network shares
+        if (!Path.IsPathFullyQualified(path)) return false;
+        if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+
+        if (requireRiotName && !string.Equals(
+                Path.GetFileName(path), "RiotClientServices.exe", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return true;
     }
 
     private static (string Client, string? League)? ReadManifest()
@@ -86,7 +102,7 @@ public sealed class RiotPaths
             if (client is null) return null;
 
             client = Normalise(client);
-            if (!File.Exists(client)) return null;
+            if (!IsSafeLocalExecutable(client, requireRiotName: true) || !File.Exists(client)) return null;
 
             return (client, FindLeagueDirectory(root));
         }

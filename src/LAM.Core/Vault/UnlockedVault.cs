@@ -69,8 +69,11 @@ public sealed class UnlockedVault : IDisposable
     /// </summary>
     internal T UseKey<T>(Func<SecretBuffer, T> callback)
     {
-        var key = _key ?? throw new InvalidOperationException("The vault is locked.");
-        return callback(key);
+        lock (_gate)
+        {
+            var key = _key ?? throw new InvalidOperationException("The vault is locked.");
+            return callback(key);
+        }
     }
 
     public void Save()
@@ -134,13 +137,23 @@ public sealed class UnlockedVault : IDisposable
             var salt = VaultCrypto.RandomBytes(VaultCrypto.SaltSize);
             var newKey = VaultCrypto.DeriveKey(newPassword, salt, parameters);
 
+            // Persist with the new key BEFORE swapping in-memory state or discarding the old key,
+            // so a write failure leaves memory and disk completely in sync.
+            try
+            {
+                _repository.Write(_document, newKey, salt, parameters, BindToMachine);
+            }
+            catch
+            {
+                newKey.Dispose();
+                throw;
+            }
+
             var oldKey = _key;
             _key = newKey;
             _salt = salt;
             _kdf = parameters;
             oldKey?.Dispose();
-
-            _repository.Write(_document, newKey, salt, parameters, BindToMachine);
         }
         Touch();
     }
@@ -150,9 +163,12 @@ public sealed class UnlockedVault : IDisposable
     {
         lock (_gate)
         {
+            var key = _key ?? throw new InvalidOperationException("The vault is locked.");
+            var document = _document ?? throw new InvalidOperationException("The vault is locked.");
+            _repository.Write(document, key, _salt, _kdf, bind);
             BindToMachine = bind;
         }
-        Save();
+        Touch();
     }
 
     /// <summary>
@@ -164,19 +180,23 @@ public sealed class UnlockedVault : IDisposable
     /// </summary>
     public void ExportTo(string path, SecretBuffer exportPassphrase, KdfParameters? kdf = null)
     {
-        var document = _document ?? throw new InvalidOperationException("The vault is locked.");
+        byte[] plaintext;
+        lock (_gate)
+        {
+            var document = _document ?? throw new InvalidOperationException("The vault is locked.");
+            plaintext = JsonSerializer.SerializeToUtf8Bytes(document, VaultJson.Storage);
+        }
 
-        var parameters = kdf ?? KdfParameters.Default;
-        var salt = VaultCrypto.RandomBytes(VaultCrypto.SaltSize);
-        using var key = VaultCrypto.DeriveKey(exportPassphrase, salt, parameters);
-
-        var plaintext = JsonSerializer.SerializeToUtf8Bytes(document, VaultJson.Storage);
         try
         {
+            var parameters = kdf ?? KdfParameters.Default;
+            var salt = VaultCrypto.RandomBytes(VaultCrypto.SaltSize);
+            using var key = VaultCrypto.DeriveKey(exportPassphrase, salt, parameters);
+
             var image = VaultCrypto.Encrypt(plaintext, key, parameters, salt, dpapiWrap: false);
             var directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            File.WriteAllBytes(path, image);
+            VaultRepository.AtomicWrite(path, image);
         }
         finally
         {
@@ -188,16 +208,35 @@ public sealed class UnlockedVault : IDisposable
     /// <summary>Reads a portable export without touching the live vault, for import preview.</summary>
     public static VaultDocument ReadExport(string path, SecretBuffer passphrase)
     {
+        var info = new FileInfo(path);
+        if (!info.Exists)
+            throw new FileNotFoundException("Export file not found.", path);
+        if (info.Length > VaultCrypto.MaxVaultFileBytes)
+            throw new VaultFormatException("Export file exceeds the maximum supported vault size.");
+
         var file = File.ReadAllBytes(path);
         var header = VaultHeader.Parse(file);
+
+        var expected = VaultHeader.Size + (long)header.BodyLength;
+        if (file.LongLength != expected)
+            throw new VaultFormatException(
+                "Export file size mismatch: header declares " + expected + " bytes, file is " + file.LongLength + ".");
+
         var kdf = new KdfParameters(header.MemoryKiB, header.Iterations, header.Parallelism);
         using var key = VaultCrypto.DeriveKey(passphrase, header.Salt, kdf);
 
         var plaintext = VaultCrypto.Decrypt(file, key, header);
         try
         {
-            return JsonSerializer.Deserialize<VaultDocument>(plaintext, VaultJson.Storage)
-                   ?? throw new VaultFormatException("Export decrypted but contained no document.");
+            var document = JsonSerializer.Deserialize<VaultDocument>(plaintext, VaultJson.Storage)
+                           ?? throw new VaultFormatException("Export decrypted but contained no document.");
+
+            if (document.SchemaVersion > VaultDocument.CurrentSchemaVersion)
+                throw new VaultFormatException(
+                    "Export holds schema v" + document.SchemaVersion +
+                    "; this build understands v" + VaultDocument.CurrentSchemaVersion + ".");
+
+            return document;
         }
         finally
         {

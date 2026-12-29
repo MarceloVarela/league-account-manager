@@ -125,7 +125,7 @@ public sealed class AppServices
     {
         try
         {
-            var stream = System.Windows.Application.GetResourceStream(
+            using var stream = System.Windows.Application.GetResourceStream(
                 new Uri("pack://application:,,,/Assets/stealth.pfx"))?.Stream;
 
             if (stream is null) return null;

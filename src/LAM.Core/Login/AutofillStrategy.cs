@@ -206,14 +206,20 @@ public sealed class AutofillStrategy : ILoginStrategy
         {
             // Ticked before anything is typed. Doing it between the password and the submit — where
             // it used to sit — risks disturbing focus at the one moment that matters.
-            await SetStaySignedInAsync(context, form.StaySignedIn, cancellationToken);
+            await SetStaySignedInAsync(context, form.StaySignedIn, guard, cancellationToken);
 
             TryFocusElement(form.Username);
             await sender.ClearFieldAsync(cancellationToken);
             await sender.TypeAsync(account.LoginUsername, cancellationToken);
             VerifyTypedUsername(form.Username, account.LoginUsername);
 
-            TryFocusElement(form.Password);
+            if (!TryFocusElement(form.Password))
+            {
+                _trace.Write("could not focus password field — aborting before typing secret");
+                throw new FocusLostException(
+                    "Could not move focus to the Riot Client password field, so typing was stopped to " +
+                    "avoid entering your password into the username box.");
+            }
             await sender.ClearFieldAsync(cancellationToken);
             using (var password = SecretBuffer.FromString(account.Password!.Value))
             {
@@ -226,7 +232,7 @@ public sealed class AutofillStrategy : ILoginStrategy
             // challenge — which is exactly what it was doing on every run.
             _preSubmitText = window is null ? string.Empty : inspector.ReadVisibleText(window);
 
-            await SubmitAsync(inspector, window, form, sender, cancellationToken);
+            await SubmitAsync(inspector, window, form, guard, sender, cancellationToken);
         }
         else
         {
@@ -262,6 +268,7 @@ public sealed class AutofillStrategy : ILoginStrategy
         RiotWindowInspector inspector,
         Window? window,
         LoginFormElements form,
+        FocusGuard guard,
         InputSender sender,
         CancellationToken cancellationToken)
     {
@@ -286,7 +293,7 @@ public sealed class AutofillStrategy : ILoginStrategy
             }
         }
 
-        if (submit is not null && TryInvoke(submit))
+        if (submit is not null && TryInvoke(submit, guard))
         {
             _trace.Write("submitted by clicking the sign-in button");
             return;
@@ -301,7 +308,7 @@ public sealed class AutofillStrategy : ILoginStrategy
         await sender.PressEnterAsync(cancellationToken);
     }
 
-    private bool TryInvoke(AutomationElement element)
+    private bool TryInvoke(AutomationElement element, FocusGuard guard)
     {
         try
         {
@@ -311,9 +318,14 @@ public sealed class AutofillStrategy : ILoginStrategy
                 return true;
             }
 
-            // Electron controls often expose no Invoke pattern; a real click still works.
+            // Electron controls often expose no Invoke pattern; verify foreground before a physical click.
+            guard.Verify();
             element.Click();
             return true;
+        }
+        catch (FocusLostException)
+        {
+            throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -355,7 +367,7 @@ public sealed class AutofillStrategy : ILoginStrategy
 
         _trace.Write(actual.Length == expectedLength
             ? "password length verified"
-            : "PASSWORD LENGTH MISMATCH: field holds " + actual.Length + " chars, expected " + expectedLength);
+            : "PASSWORD LENGTH MISMATCH: typed length did not match expected password");
     }
 
     /// <summary>
@@ -410,7 +422,7 @@ public sealed class AutofillStrategy : ILoginStrategy
     /// and a real click is used as the fallback.
     /// </summary>
     private async Task SetStaySignedInAsync(
-        LoginContext context, CheckBox? checkBox, CancellationToken cancellationToken)
+        LoginContext context, CheckBox? checkBox, FocusGuard guard, CancellationToken cancellationToken)
     {
         var wanted = context.Settings.Strategy != StrategyPreference.AlwaysAutofill;
 
@@ -440,7 +452,7 @@ public sealed class AutofillStrategy : ILoginStrategy
         // click has been observed failing once and then working on the next attempt.
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            TryClick(checkBox);
+            TryClick(checkBox, guard);
             await Task.Delay(250, cancellationToken);
 
             if (ReadChecked(checkBox) == wanted)
@@ -467,19 +479,34 @@ public sealed class AutofillStrategy : ILoginStrategy
         catch (Exception) { /* fall through to a click */ }
     }
 
-    private void TryClick(AutomationElement element)
+    private void TryClick(AutomationElement element, FocusGuard guard)
     {
-        try { element.Click(); }
+        try
+        {
+            guard.Verify();
+            element.Click();
+        }
+        catch (FocusLostException)
+        {
+            throw;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _trace.Write("could not click element: " + ex.GetType().Name);
         }
     }
 
-    private static void TryFocusElement(AutomationElement element)
+    private static bool TryFocusElement(AutomationElement element)
     {
-        try { element.Focus(); }
-        catch (Exception) { /* fall back to whatever already has focus */ }
+        try
+        {
+            element.Focus();
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -567,7 +594,8 @@ public sealed class AutofillStrategy : ILoginStrategy
                 codeAttempted = true;
                 var handled = await SupplyVerificationCodeAsync(context, inspector, window, guard, cancellationToken);
                 if (handled is not null) return handled;
-                deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(60);
+                var extended = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(60);
+                if (extended > deadline) deadline = extended;
             }
 
             await Task.Delay(1000, cancellationToken);
@@ -626,11 +654,11 @@ public sealed class AutofillStrategy : ILoginStrategy
         if (string.IsNullOrWhiteSpace(code))
             return LoginResult.Aborted("Sign-in cancelled at the verification step.");
 
-        var field = window is null ? null : inspector.TryFindVerificationField(window);
-        if (field is not null) TryFocusElement(field);
-
         if (!guard.TryFocus())
             return LoginResult.Failed("Lost the Riot Client window while entering the code.");
+
+        var field = window is null ? null : inspector.TryFindVerificationField(window);
+        if (field is not null) TryFocusElement(field);
 
         try
         {
@@ -641,6 +669,10 @@ public sealed class AutofillStrategy : ILoginStrategy
         catch (FocusLostException ex)
         {
             return LoginResult.Aborted(ex.Message);
+        }
+        catch (InputBlockedException ex)
+        {
+            return LoginResult.Failed(ex.Message);
         }
 
         return null;   // keep waiting; the outer loop decides the outcome

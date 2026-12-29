@@ -89,8 +89,14 @@ public sealed class HelloUnlock
         if (!IsEnrolled)
             throw new HelloUnlockException("Windows Hello is not set up for this vault.");
 
+        var info = new FileInfo(_paths.HelloFile);
+        if (!info.Exists)
+            throw new HelloUnlockException("Windows Hello is not set up for this vault.");
+        if (info.Length > VaultCrypto.MaxVaultFileBytes)
+            throw new HelloUnlockException("The Windows Hello data for this vault is corrupt. Unlock with your master password and re-enable Hello.", HelloFailureKind.Corrupt);
+
         var stored = File.ReadAllBytes(_paths.HelloFile);
-        if (stored.Length <= ChallengeSize)
+        if (stored.Length <= ChallengeSize + VaultHeader.Size)
             throw new HelloUnlockException("The Windows Hello data for this vault is corrupt. Unlock with your master password and re-enable Hello.", HelloFailureKind.Corrupt);
 
         var challenge = stored[..ChallengeSize];
@@ -107,6 +113,12 @@ public sealed class HelloUnlock
             var header = VaultHeader.Parse(sealedKey);
             var key = VaultCrypto.Decrypt(sealedKey, wrapKey, header);
             return new SecretBuffer(key);
+        }
+        catch (VaultFormatException)
+        {
+            throw new HelloUnlockException(
+                "The Windows Hello data for this vault is corrupt. Unlock with your master password and re-enable Hello.",
+                HelloFailureKind.Corrupt);
         }
         catch (VaultAuthenticationException)
         {

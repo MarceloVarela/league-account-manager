@@ -78,7 +78,10 @@ public static class ClientConfigPatch
 
     private static ChatServer? ReadUpstream(JsonObject config, string? affinity)
     {
-        var port = config[PortKey]?.GetValue<int>() ?? 5223;
+        var port = config[PortKey] is JsonValue portVal && portVal.TryGetValue<int>(out var parsedPort)
+            ? parsedPort
+            : 5223;
+        if (port is <= 0 or > 65535) return null;
 
         var affinityEnabled = config[AffinityEnabledKey] switch
         {
@@ -86,17 +89,34 @@ public static class ClientConfigPatch
             _ => false,
         };
 
+        string? host = null;
         if (affinityEnabled
             && affinity is not null
             && config[AffinitiesKey] is JsonObject affinities
-            && affinities[affinity]?.GetValue<string>() is { Length: > 0 } regional)
+            && affinities[affinity] is JsonValue regionalVal
+            && regionalVal.TryGetValue<string>(out var regional)
+            && regional.Length > 0)
         {
-            return new ChatServer(regional, port);
+            host = regional;
+        }
+        else if (config[HostKey] is JsonValue hostVal
+                 && hostVal.TryGetValue<string>(out var plainHost)
+                 && plainHost.Length > 0)
+        {
+            host = plainHost;
         }
 
-        return config[HostKey]?.GetValue<string>() is { Length: > 0 } host
-            ? new ChatServer(host, port)
-            : null;
+        if (string.IsNullOrWhiteSpace(host) || !IsAllowedChatHost(host)) return null;
+        return new ChatServer(host, port);
+    }
+
+    private static bool IsAllowedChatHost(string host)
+    {
+        if (host.Any(c => char.IsWhiteSpace(c) || c is '/' or ':' or '\\')) return false;
+        return host.EndsWith(".pvp.net", StringComparison.OrdinalIgnoreCase)
+               || host.EndsWith(".riotgames.com", StringComparison.OrdinalIgnoreCase)
+               || host.Equals("127.0.0.1", StringComparison.Ordinal)
+               || host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

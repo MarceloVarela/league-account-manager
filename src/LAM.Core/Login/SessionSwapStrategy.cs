@@ -93,7 +93,12 @@ public sealed class SessionSwapStrategy : ILoginStrategy
 
         // Merges the authorisation block in and keeps this machine's device cookie, rather than
         // overwriting the whole file — see RiotYamlService.RestoreSession.
-        _yaml.RestoreSession(session.Yaml.Value);
+        if (!_yaml.RestoreSession(session.Yaml.Value))
+        {
+            session.KnownExpired = true;
+            _trace.Write("stored session YAML could not be parsed; falling back");
+            return LoginResult.FallBack("The saved session file could not be read.");
+        }
         _trace.Write("session restored into the client settings (device cookie preserved)");
 
         ApplyRegion(context);
@@ -106,7 +111,7 @@ public sealed class SessionSwapStrategy : ILoginStrategy
 
         context.Report(LoginStage.LaunchingClient, "Starting League…");
         context.DirectLaunchUsed = true;
-        _launcher.Launch(extraArguments: stealth, allowDirectLaunch: true);
+        using (var _ = _launcher.Launch(extraArguments: stealth, allowDirectLaunch: true)) { }
 
         context.Report(LoginStage.WaitingForClient, "Waiting for the client…");
         var lockfile = await Lockfile.WaitForAsync(

@@ -18,6 +18,11 @@ public partial class PassphraseWindow : Window
         ConfirmPanel.Visibility = confirm ? Visibility.Visible : Visibility.Collapsed;
 
         Loaded += (_, _) => FirstBox.Focus();
+        Closed += (_, _) =>
+        {
+            FirstBox.Clear();
+            SecondBox.Clear();
+        };
     }
 
     /// <summary>Null unless the dialog was accepted.</summary>

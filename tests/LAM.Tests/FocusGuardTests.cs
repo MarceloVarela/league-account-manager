@@ -26,8 +26,8 @@ public sealed class FocusGuardTests
     [Theory]
     [InlineData("Riot Client")]
     [InlineData("RiotClientServices")]
-    [InlineData("LeagueClient")]
-    [InlineData("LeagueClientUx")]
+    [InlineData("RiotClientUx")]
+    [InlineData("RiotClientUxRender")]
     public void A_window_owned_by_the_client_we_launched_is_accepted(string processName)
         => Assert.True(Guard(processName).IsAcceptable(SomePid));
 
@@ -40,6 +40,9 @@ public sealed class FocusGuardTests
     [InlineData("chrome")]
     [InlineData("explorer")]
     [InlineData("LeagueAccountManager")]
+    [InlineData("LeagueClient")]
+    [InlineData("LeagueClientUx")]
+    [InlineData("RiotClientCrashHandler")]
     public void A_window_owned_by_anything_else_is_refused(string processName)
     {
         // This is the case that matters: alt-tab to Discord mid-sign-in and the rest of the password

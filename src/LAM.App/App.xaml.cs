@@ -1,3 +1,4 @@
+using LAM.App.Services;
 using LAM.App.Views;
 using System;
 using System.Runtime.InteropServices;
@@ -10,11 +11,10 @@ namespace LAM.App;
 
 public partial class App : Application
 {
-    // Fixed names, not path-derived: the single-file exe self-extracts to a different temp folder on
-    // every launch, so anything based on the executable path would never match between two launches.
-    // Global\ so it is one object across the session regardless of where each copy runs from.
-    private const string InstanceMutexName = @"Global\LeagueAccountManager.instance";
-    private const string ActivateSignalName = @"Global\LeagueAccountManager.activate";
+    // Local\ scopes the single-instance lock to the current Windows user session so multiple users
+    // on the same machine never block each other or hit cross-session UnauthorizedAccessException.
+    private const string InstanceMutexName = @"Local\LeagueAccountManager.instance";
+    private const string ActivateSignalName = @"Local\LeagueAccountManager.activate";
 
     private Mutex? _instanceMutex;
     private EventWaitHandle? _activateSignal;
@@ -25,15 +25,15 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        DispatcherUnhandledException += OnUnhandledException;
+        TaskScheduler.UnobservedTaskException += (_, args) => args.SetObserved();
+
         StartMinimized = Array.Exists(e.Args, a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
         _instanceMutex = new Mutex(initiallyOwned: true, InstanceMutexName, out var createdNew);
 
         if (!createdNew)
         {
-            // An instance is already running. Wake its window and leave — never build a second one.
-            // We hold the foreground right now (we were just launched), so grant it away first so the
-            // primary's SetForegroundWindow/Activate is allowed to take it.
             try
             {
                 if (EventWaitHandle.TryOpenExisting(ActivateSignalName, out var existing))
@@ -43,10 +43,9 @@ public partial class App : Application
                     existing.Dispose();
                 }
             }
-            catch (WaitHandleCannotBeOpenedException)
+            catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or UnauthorizedAccessException)
             {
-                // The primary is still mid-startup and hasn't created the signal yet. Nothing we can
-                // do from here; it will come up on its own.
+                // The primary is still mid-startup or inaccessible.
             }
 
             _instanceMutex.Dispose();
@@ -60,10 +59,6 @@ public partial class App : Application
         base.OnStartup(e);
 
         StartActivateListener();
-
-        // A crash with the vault open would otherwise take the whole app down and, worse, could
-        // surface a stack trace to the user. Catch it, say something useful, and keep running.
-        DispatcherUnhandledException += OnUnhandledException;
     }
 
     /// <summary>
@@ -107,6 +102,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _shuttingDown = true;
+        SecretClipboard.ClearNow();
 
         // Wake the listener so it sees _shuttingDown and exits, then release both handles.
         try { _activateSignal?.Set(); }

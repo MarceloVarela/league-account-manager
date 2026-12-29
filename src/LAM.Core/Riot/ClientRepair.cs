@@ -58,19 +58,23 @@ public sealed class ClientRepair
         if (!File.Exists(path)) return false;
 
         var lockfile = Lockfile.Read(path);
-        return lockfile is null || !ProcessExists(lockfile.ProcessId);
+        return lockfile is null || !ProcessExists(lockfile);
     }
 
-    private static bool ProcessExists(int pid)
+    private static bool ProcessExists(Lockfile lockfile)
     {
-        if (pid <= 0) return false;
+        if (lockfile.ProcessId <= 0) return false;
 
         try
         {
-            using var process = Process.GetProcessById(pid);
-            return !process.HasExited;
+            using var process = Process.GetProcessById(lockfile.ProcessId);
+            if (!Lockfile.MatchesLockfileProcess(process.ProcessName, lockfile.Name))
+                return false;
+
+            try { return !process.HasExited; }
+            catch (System.ComponentModel.Win32Exception) { return true; }
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return false;
         }
@@ -149,6 +153,13 @@ public sealed class ClientRepair
     /// </summary>
     public RepairResult ClearBrowserCache()
     {
+        if (_processes.IsGameInProgress())
+        {
+            return new RepairResult(
+                "Clear the client's browser cache", false,
+                "A game is in progress — refusing to touch League files until it ends.");
+        }
+
         if (_processes.DescribeRunningClients().Count > 0)
         {
             return new RepairResult(
@@ -169,18 +180,34 @@ public sealed class ClientRepair
         };
 
         var cleared = 0;
+        var failed = new List<string>();
 
         foreach (var directory in candidates.Where(Directory.Exists))
         {
             try
             {
+                // Never follow symlinks / junctions when deleting recursively.
+                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                {
+                    failed.Add(Path.GetRelativePath(install, directory) + " (reparse point)");
+                    continue;
+                }
+
                 Directory.Delete(directory, recursive: true);
                 cleared++;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // A locked subfolder is not worth failing the whole repair over.
+                failed.Add(Path.GetRelativePath(install, directory));
             }
+        }
+
+        if (failed.Count > 0)
+        {
+            return new RepairResult(
+                "Clear the client's browser cache",
+                false,
+                "Cleared " + cleared + "; could not remove " + string.Join(", ", failed) + ".");
         }
 
         return new RepairResult(

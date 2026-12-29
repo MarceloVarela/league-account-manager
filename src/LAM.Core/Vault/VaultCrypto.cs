@@ -17,11 +17,18 @@ public readonly record struct KdfParameters(uint MemoryKiB, byte Iterations, byt
     /// <summary>Deliberately weak. Tests only — a real vault must never use this.</summary>
     public static readonly KdfParameters TestOnlyFast = new(1024, 1, 1);
 
+    public const uint MaxMemoryKiB = 1024 * 1024; // 1 GiB ceiling against corrupted/malicious headers
+    public const byte MaxIterations = 20;
+    public const byte MaxParallelism = 16;
+
     public void Validate()
     {
-        if (MemoryKiB < 1024) throw new VaultFormatException("Argon2 memory cost is implausibly low.");
-        if (Iterations < 1) throw new VaultFormatException("Argon2 iteration count must be at least 1.");
-        if (Parallelism < 1) throw new VaultFormatException("Argon2 parallelism must be at least 1.");
+        if (MemoryKiB < 1024 || MemoryKiB > MaxMemoryKiB)
+            throw new VaultFormatException("Argon2 memory cost is outside the permitted range.");
+        if (Iterations < 1 || Iterations > MaxIterations)
+            throw new VaultFormatException("Argon2 iteration count is outside the permitted range.");
+        if (Parallelism < 1 || Parallelism > MaxParallelism)
+            throw new VaultFormatException("Argon2 parallelism is outside the permitted range.");
     }
 }
 
@@ -39,6 +46,7 @@ public static class VaultCrypto
     public const int SaltSize = 16;
     public const int NonceSize = 12;  // GCM standard
     public const int TagSize = 16;
+    public const long MaxVaultFileBytes = 64L * 1024 * 1024; // 64 MiB safety ceiling
 
     /// <summary>Derives the 32-byte vault key. The returned buffer is the caller's to dispose.</summary>
     public static SecretBuffer DeriveKey(SecretBuffer password, byte[] salt, KdfParameters p)
@@ -119,6 +127,11 @@ public static class VaultCrypto
     /// </summary>
     public static byte[] Decrypt(ReadOnlySpan<byte> file, SecretBuffer key, VaultHeader header)
     {
+        var expectedLength = VaultHeader.Size + (long)header.BodyLength;
+        if (header.BodyLength > MaxVaultFileBytes || file.Length != expectedLength)
+            throw new VaultFormatException(
+                "Vault size mismatch: header declares " + expectedLength + " bytes, file is " + file.Length + ".");
+
         var body = file.Slice(VaultHeader.Size, (int)header.BodyLength).ToArray();
 
         if (header.Flags.HasFlag(VaultFlags.DpapiWrapped))
