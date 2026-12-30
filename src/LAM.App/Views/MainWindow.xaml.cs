@@ -175,8 +175,22 @@ public partial class MainWindow : Window
         {
             _ when TabFleet.IsChecked == true => new FleetPane(vault.Document.Accounts, _services),
             _ when TabLoot.IsChecked == true => new LootPane(vault.Document.Accounts, _services),
-            _ => new SettingsPane(vault, _services),
+            _ => NewSettingsPane(vault),
         };
+    }
+
+    private SettingsPane NewSettingsPane(UnlockedVault vault)
+    {
+        var pane = new SettingsPane(vault, _services);
+
+        // "appear as" must take effect on the live session straight away, the same as the tray menu
+        // and the in-client chat — otherwise the change waits for the client's next presence.
+        pane.AppearanceChanged = () =>
+        {
+            if (_stealth is not null) _ = _stealth.RefreshPresenceAsync();
+        };
+
+        return pane;
     }
 
     private void OnAddAccountTile(object sender, MouseButtonEventArgs e) => OnAddAccount(sender, e);

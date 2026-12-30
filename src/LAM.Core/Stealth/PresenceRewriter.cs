@@ -104,6 +104,31 @@ public static class PresenceRewriter
 
         return PresenceOutcome.Replaced(presence.ToString(SaveOptions.DisableFormatting));
     }
+
+    /// <summary>
+    /// True for a broadcast presence — one with no <c>to</c> — which is the stanza the friends list
+    /// reads, and the only kind worth replaying to apply a mode change after the fact.
+    ///
+    /// Directed presence (addressed <c>to</c> a lobby or champ-select room) is forwarded unchanged by
+    /// <see cref="Rewrite"/>, so remembering a directed stanza as "the last presence" makes a later
+    /// switch replay something the rewriter will not touch — and the change silently does nothing
+    /// until the client next volunteers a broadcast presence on its own. That is the whole reason a
+    /// mode switch "does not always work": it works until you enter a lobby, then appears dead.
+    /// </summary>
+    public static bool IsBroadcastPresence(string stanza)
+    {
+        if (string.IsNullOrWhiteSpace(stanza)) return false;
+
+        try
+        {
+            var presence = XElement.Parse(stanza, LoadOptions.PreserveWhitespace);
+            return presence.Name.LocalName == "presence" && presence.Attribute("to") is null;
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
+    }
 }
 
 /// <summary>

@@ -26,6 +26,12 @@ public partial class SettingsPane : UserControl
     private readonly UnlockedVault _vault;
     private readonly AppServices _services;
 
+    /// <summary>
+    /// Raised after the user changes "appear as", so the shell can push the new mode to the live
+    /// stealth session at once instead of waiting for the League client to volunteer presence.
+    /// </summary>
+    public Action? AppearanceChanged;
+
     public SettingsPane(UnlockedVault vault, AppServices services)
     {
         InitializeComponent();
@@ -133,6 +139,7 @@ public partial class SettingsPane : UserControl
 
                         Save();
                         Render();
+                        AppearanceChanged?.Invoke();
                     }),
                 StealthCertificateRow(),
                 SettingRowView.Toggle("auto-accept queue", "accepts the ready check for you",

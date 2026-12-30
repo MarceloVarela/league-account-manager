@@ -127,6 +127,34 @@ public class PresenceRewriterTests
         Assert.Equal(PresenceOutcome.Forward,
             PresenceRewriter.Rewrite("<iq type='result' id='1'/>", StealthMode.Offline));
     }
+
+    [Fact]
+    public void A_broadcast_presence_is_recognised()
+    {
+        // The friends-list presence: no 'to', and the only kind worth replaying to apply a later
+        // mode switch.
+        Assert.True(PresenceRewriter.IsBroadcastPresence(Presence));
+        Assert.True(PresenceRewriter.IsBroadcastPresence("<presence id='1'><show>chat</show></presence>"));
+    }
+
+    [Fact]
+    public void A_directed_presence_is_not_broadcast()
+    {
+        // The one that must NOT be kept as "last presence": it replays as a no-op, so a later switch
+        // to offline would silently do nothing once the client had entered a lobby.
+        const string directed =
+            "<presence to='bec9a1f6@lol-champ-select.eu1.pvp.net' id='p2'><show>chat</show></presence>";
+
+        Assert.False(PresenceRewriter.IsBroadcastPresence(directed));
+    }
+
+    [Fact]
+    public void Non_presence_and_partial_stanzas_are_not_broadcast()
+    {
+        Assert.False(PresenceRewriter.IsBroadcastPresence("<message to='x'><body>hi</body></message>"));
+        Assert.False(PresenceRewriter.IsBroadcastPresence("<presence id='1'><show>ch"));
+        Assert.False(PresenceRewriter.IsBroadcastPresence(""));
+    }
 }
 
 /// <summary>

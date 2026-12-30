@@ -77,7 +77,15 @@ public sealed class ChatProxy : IDisposable
     /// Pushes the current mode out now, by replaying each connection's last presence through the
     /// rewriter. Safe to call when nothing is connected.
     /// </summary>
-    public async Task RefreshPresenceAsync(CancellationToken cancellationToken = default)
+    public Task RefreshPresenceAsync(CancellationToken cancellationToken = default)
+        => RefreshPresenceAsync(_mode(), cancellationToken);
+
+    /// <summary>
+    /// Pushes a specific mode out now. The command path passes the mode it just applied rather than
+    /// reading it back through <see cref="_mode"/>, so the switch takes effect even if the app has not
+    /// yet persisted the new mode to settings.
+    /// </summary>
+    public async Task RefreshPresenceAsync(StealthMode mode, CancellationToken cancellationToken = default)
     {
         Relay[] live;
         lock (_live) live = [.. _live];
@@ -86,7 +94,7 @@ public sealed class ChatProxy : IDisposable
         {
             if (relay.LastPresence is not { } presence) continue;
 
-            var outcome = PresenceRewriter.Rewrite(presence, _mode(), _lobbyChat());
+            var outcome = PresenceRewriter.Rewrite(presence, mode, _lobbyChat());
             if (outcome.Drop) continue;
 
             try
@@ -263,7 +271,10 @@ public sealed class ChatProxy : IDisposable
 
                 // Remember it before deciding: a replay needs the ORIGINAL, not the rewritten copy,
                 // or switching back to online would re-send an "offline" that can never be undone.
-                if (stanza.StartsWith("<presence", StringComparison.Ordinal)) relay.LastPresence = stanza;
+                // Only the BROADCAST presence is kept: a directed presence (to a lobby) replays as a
+                // no-op, so storing it would make a later mode switch silently do nothing until the
+                // client next sends its own — which is exactly the "does not always work" symptom.
+                if (PresenceRewriter.IsBroadcastPresence(stanza)) relay.LastPresence = stanza;
 
                 var outcome = PresenceRewriter.Rewrite(stanza, _mode(), _lobbyChat());
 
@@ -345,9 +356,10 @@ public sealed class ChatProxy : IDisposable
 
                 ModeRequested?.Invoke(mode);
 
-                // Push it out now rather than waiting for the client to volunteer presence, which
-                // could be minutes and makes the command look like it did nothing.
-                await RefreshPresenceAsync(cancellationToken);
+                // Push the exact mode out now, rather than waiting for the client to volunteer
+                // presence (which can be minutes) or reading the mode back before the app has saved
+                // it. Passing it explicitly is what makes the chat command actually change the status.
+                await RefreshPresenceAsync(mode, cancellationToken);
                 await SayAsync(relay, "You are now appearing " + Word(mode) + ".", cancellationToken);
                 return;
 
