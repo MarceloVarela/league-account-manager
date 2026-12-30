@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LAM.App.Services;
 using LAM.Core.Model;
 using LAM.Core.Riot;
 
@@ -361,7 +362,9 @@ public sealed class AccountTile : INotifyPropertyChanged
     }
 
     /// <summary>Footer verb: the live account is not something you log into again.</summary>
-    public string FooterAction => IsSignedIn ? "ACTIVE SESSION" : "LOG IN";
+    public string FooterAction => IsSignedIn
+        ? LanguageSwitcher.T("ACTIVE SESSION", "SESSÃO ATIVA")
+        : LanguageSwitcher.T("LOG IN", "ENTRAR");
 
     /// <summary>
     /// The flex line under the rank headline.

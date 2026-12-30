@@ -21,7 +21,11 @@ public partial class MainWindow : Window
 {
     private readonly AppServices _services;
     private readonly MainViewModel _model = new();
+    private readonly RiotClientWindowWatcher _riotWindowWatcher;
     private CancellationTokenSource? _loginCancellation;
+    private bool _lastCloseRiotClientSetting = true;
+    private bool _lastCloseToTraySetting = true;
+    private bool _forceExit;
     private bool _closing;
 
     public MainWindow()
@@ -30,10 +34,21 @@ public partial class MainWindow : Window
 
         _services = new AppServices();
         DataContext = _model;
+        _riotWindowWatcher = new RiotClientWindowWatcher(
+            () =>
+            {
+                var vault = _model.Vault;
+                if (vault is not null && !vault.IsLocked)
+                    _lastCloseRiotClientSetting = vault.Settings.CloseRiotClientAfterLeagueOpens;
+                return _lastCloseRiotClientSetting;
+            },
+            _services.Trace.Write);
 
         // Before anything paints. The lock screen is drawn long before the vault is open, so reading
         // the palette from the encrypted settings would mean opening light and flipping at unlock.
         ThemeSwitcher.Apply(ThemePreference.Read(_services.Paths.Root));
+        LanguageSwitcher.Apply(LanguagePreference.Read(_services.Paths.Root));
+        LanguageSwitcher.LanguageChanged += OnLanguageChanged;
 
         Loaded += OnLoaded;
         Closing += OnClosing;
@@ -67,6 +82,12 @@ public partial class MainWindow : Window
 
         // "/" focuses search, the way it does everywhere else.
         PreviewKeyDown += OnGlobalKey;
+
+        if (App.StartMinimized)
+        {
+            ShowInTaskbar = false;
+            WindowState = WindowState.Minimized;
+        }
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -78,6 +99,31 @@ public partial class MainWindow : Window
         RenderLockPanel(exists, null);
 
         ConfirmPanel.Visibility = exists ? Visibility.Collapsed : Visibility.Visible;
+
+        if (exists && _services.AutoUnlock.IsEnabled)
+        {
+            using var key = _services.AutoUnlock.TryUnlockKey();
+            if (key is not null)
+            {
+                try
+                {
+                    var vault = _services.Repository.UnlockWithKey(key);
+                    OpenVault(vault);
+                    if (App.StartMinimized) Hide();
+                    return;
+                }
+                catch (Exception ex) when (ex is VaultAuthenticationException or VaultFormatException or VaultProfileMismatchException or IOException)
+                {
+                    // Fall through to the normal lock screen if the stored key no longer matches.
+                }
+            }
+        }
+
+        if (App.StartMinimized)
+        {
+            ShowInTaskbar = true;
+            WindowState = WindowState.Normal;
+        }
 
         if (exists && _services.Hello.IsEnrolled && await HelloUnlock.IsAvailableAsync())
         {
@@ -120,6 +166,29 @@ public partial class MainWindow : Window
     //
     // The window is frameless via WindowChrome, so the caption buttons are ordinary Buttons and have
     // to do the work the OS would otherwise do.
+
+    private void OnToggleLanguage(object sender, RoutedEventArgs e)
+    {
+        var next = LanguageSwitcher.Toggle();
+        LanguagePreference.Write(_services.Paths.Root, next);
+
+        var vault = _model.Vault;
+        if (vault is not null && !vault.IsLocked)
+        {
+            vault.Settings.Language = LanguagePreference.ToCode(next);
+            try { vault.Save(); } catch (Exception) { }
+        }
+    }
+
+    private void OnLanguageChanged(AppLanguage _)
+    {
+        _model.NotifyLanguageChanged();
+        UpdateChrome();
+        UpdateEmptyHint();
+        _tray?.RefreshLanguage();
+        if (_model.IsLocked)
+            RenderLockPanel(_services.Paths.VaultExists, null);
+    }
 
     private void OnMinimise(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
@@ -175,11 +244,11 @@ public partial class MainWindow : Window
         {
             _ when TabFleet.IsChecked == true => new FleetPane(vault.Document.Accounts, _services),
             _ when TabLoot.IsChecked == true => new LootPane(vault.Document.Accounts, _services),
-            _ => NewSettingsPane(vault),
+            _ => CreateSettingsPane(vault),
         };
     }
 
-    private SettingsPane NewSettingsPane(UnlockedVault vault)
+    private SettingsPane CreateSettingsPane(UnlockedVault vault)
     {
         var pane = new SettingsPane(vault, _services);
 
@@ -188,6 +257,12 @@ public partial class MainWindow : Window
         pane.AppearanceChanged = () =>
         {
             if (_stealth is not null) _ = _stealth.RefreshPresenceAsync();
+        };
+
+        pane.AccountsChanged += () =>
+        {
+            _model.ApplyFilter();
+            UpdateChrome();
         };
 
         return pane;
@@ -287,15 +362,21 @@ public partial class MainWindow : Window
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count();
 
+        var pt = LanguageSwitcher.IsPortuguese;
+
         StatusLeft.Text = accounts.Count == 0
-            ? "EMPTY VAULT · NOTHING STORED YET · LOCAL ONLY"
-            : accounts.Count + " ACCOUNTS · " + regions + " REGIONS · VAULT ENCRYPTED (AES-GCM) · LOCAL ONLY";
+            ? (pt ? "COFRE VAZIO · NENHUMA CONTA SALVA · SOMENTE LOCAL"
+                  : "EMPTY VAULT · NOTHING STORED YET · LOCAL ONLY")
+            : (pt ? accounts.Count + " CONTAS · " + regions + " REGIÕES · COFRE PROTEGIDO · SOMENTE LOCAL"
+                  : accounts.Count + " ACCOUNTS · " + regions + " REGIONS · VAULT ENCRYPTED (AES-GCM) · LOCAL ONLY");
 
         var lockfile = _services.RiotPaths.LeagueLockfile;
         var clientUp = lockfile is not null && System.IO.File.Exists(lockfile);
 
         ClientDot.Visibility = clientUp ? Visibility.Visible : Visibility.Collapsed;
-        StatusRight.Text = clientUp ? "LEAGUE CLIENT DETECTED · LCU ONLY" : "LEAGUE CLIENT NOT RUNNING";
+        StatusRight.Text = clientUp
+            ? (pt ? "CLIENTE DO LEAGUE DETECTADO" : "LEAGUE CLIENT DETECTED · LCU ONLY")
+            : (pt ? "LEAGUE NÃO ESTÁ ABERTO" : "LEAGUE CLIENT NOT RUNNING");
 
         var newest = accounts
             .Select(a => a.Identity.ClientStats?.CapturedUtc)
@@ -304,8 +385,8 @@ public partial class MainWindow : Window
             .Max();
 
         SyncedText.Text = newest is { } stamp
-            ? "SYNCED " + stamp.LocalDateTime.ToString("d MMM").ToUpperInvariant()
-            : "NEVER SYNCED";
+            ? (pt ? "ATUALIZADO " : "SYNCED ") + stamp.LocalDateTime.ToString("d MMM").ToUpperInvariant()
+            : (pt ? "NUNCA ATUALIZADO" : "NEVER SYNCED");
     }
 
     private void OnGlobalKey(object sender, KeyEventArgs e)
@@ -325,8 +406,20 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        var vault = _model.Vault;
+        if (vault is not null && !vault.IsLocked)
+            _lastCloseToTraySetting = vault.Settings.CloseToTray;
+
+        if (!_forceExit && _lastCloseToTraySetting)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+
         _closing = true;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        LanguageSwitcher.LanguageChanged -= OnLanguageChanged;
         _loginCancellation?.Cancel();
         _model.Vault?.Dispose();
     }
@@ -408,6 +501,7 @@ public partial class MainWindow : Window
         _tray.LockRequested += () => LockVault(VaultLockReason.Requested);
         _tray.ExitRequested += () =>
         {
+            _forceExit = true;
             if (_flyout is not null) _flyout.IsShuttingDown = true;
             Application.Current.Shutdown();
         };
@@ -424,6 +518,21 @@ public partial class MainWindow : Window
                 _model.Status = "alt + \\ is taken by another app - quick swap is on the tray icon";
         };
 
+        _services.Capture.EnrichmentCompleted += account =>
+            Dispatcher.Invoke(() =>
+            {
+                var vault = _model.Vault;
+                if (vault is not null && !vault.IsLocked)
+                {
+                    try { vault.Save(); } catch (Exception) { }
+                }
+
+                var tile = _model.VisibleAccounts.FirstOrDefault(t => ReferenceEquals(t.Account, account));
+                tile?.Refresh();
+                _model.ApplyFilter();
+                UpdateChrome();
+            });
+
         _services.Orchestrator.StealthStarted += session =>
         {
             // One at a time: a second sign-in replaces the first, and the old client is already gone.
@@ -438,6 +547,7 @@ public partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            _riotWindowWatcher.Dispose();
             _stealth?.Dispose();
             _hotkey?.Dispose();
             _tray?.Dispose();
@@ -488,6 +598,7 @@ public partial class MainWindow : Window
     /// </summary>
     internal void BringToFront()
     {
+        ShowInTaskbar = true;
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
 
@@ -511,7 +622,8 @@ public partial class MainWindow : Window
             _flyout = new QuickSwapFlyout();
             _flyout.SignInRequested += async tile =>
             {
-                RestoreFromTray();
+                if (_model.Vault?.Settings.QuickSwapInBackground != true)
+                    RestoreFromTray();
                 await SignInAsync(tile);
             };
             _flyout.OpenManagerRequested += RestoreFromTray;
@@ -634,13 +746,20 @@ public partial class MainWindow : Window
     private void OpenVault(UnlockedVault vault)
     {
         vault.Locked += OnVaultLocked;
-        vault.StartIdleTimer();
+        if (!_services.AutoUnlock.IsEnabled)
+            vault.StartIdleTimer();
 
         // The vault's own setting is authoritative; re-apply in case it disagrees with the mirror
         // (another machine, a restored backup) and put the mirror back in step.
         var theme = vault.Settings.UseDarkTheme ? AppTheme.Dark : AppTheme.Light;
         ThemeSwitcher.Apply(theme);
         ThemePreference.Write(_services.Paths.Root, theme);
+
+        var lang = LanguagePreference.FromCode(vault.Settings.Language);
+        LanguageSwitcher.Apply(lang);
+        LanguagePreference.Write(_services.Paths.Root, lang);
+
+        _lastCloseToTraySetting = vault.Settings.CloseToTray;
 
         // Mirror the two numbers the lock screen needs before anything can be decrypted. Written on
         // unlock rather than on every save: they change rarely, and a count one session out of date
@@ -651,7 +770,7 @@ public partial class MainWindow : Window
             vault.Settings.AutoLockMinutes);
 
         _model.SetVault(vault);
-        _model.Status = "Vault unlocked.";
+        _model.Status = LanguageSwitcher.T("Vault unlocked.", "Cofre desbloqueado.");
         UpdateEmptyHint();
 
         // A vault with accounts but no Hello enrolment: offer it once, since it is the whole point
@@ -665,6 +784,8 @@ public partial class MainWindow : Window
         // Re-enrol path: hello.bin is present but a Hello attempt just found its key gone (a TPM
         // reset). This comes first — the gate below would otherwise read the stale file as "set up"
         // and offer nothing, which is why a wiped credential looked like Hello was simply broken.
+        if (_services.AutoUnlock.IsEnabled) return;
+
         var reEnrol = _helloCredentialLikelyGone && _services.Hello.IsEnrolled;
         _helloCredentialLikelyGone = false;
 
@@ -741,36 +862,51 @@ public partial class MainWindow : Window
     /// </summary>
     private void RenderLockPanel(bool exists, VaultLockReason? reason)
     {
-        LockTitle.Text = exists ? "VAULT LOCKED" : "NEW VAULT";
-        UnlockButton.Content = exists ? "UNLOCK THE VAULT" : "CREATE THE VAULT";
+        var pt = LanguageSwitcher.IsPortuguese;
+        LockTitle.Text = exists
+            ? (pt ? "COFRE TRANCADO" : "VAULT LOCKED")
+            : (pt ? "NOVO COFRE" : "NEW VAULT");
+        UnlockButton.Content = exists
+            ? (pt ? "DESBLOQUEAR COFRE" : "UNLOCK THE VAULT")
+            : (pt ? "CRIAR COFRE" : "CREATE THE VAULT");
 
         var facts = LockScreenFacts.Read(_services.Paths.Root);
 
         if (!exists)
         {
-            LockSubtitle.Text =
-                "pick a master password. it encrypts every account you store here, and there is no reset.";
+            LockSubtitle.Text = pt
+                ? "escolha uma senha mestra. ela protege todas as contas salvas aqui e não tem recuperação."
+                : "pick a master password. it encrypts every account you store here, and there is no reset.";
         }
         else
         {
             // The count comes from the mirror file, so an unread vault simply omits it rather than
             // claiming zero.
-            var lead = facts.AccountCount > 0
-                ? facts.AccountCount + " accounts sealed in AES-GCM. "
-                : "accounts sealed in AES-GCM. ";
+            var lead = pt
+                ? (facts.AccountCount > 0
+                    ? facts.AccountCount + " contas protegidas localmente. "
+                    : "contas protegidas localmente. ")
+                : (facts.AccountCount > 0
+                    ? facts.AccountCount + " accounts sealed in AES-GCM. "
+                    : "accounts sealed in AES-GCM. ");
 
             LockSubtitle.Text = reason switch
             {
-                VaultLockReason.Idle => lead + "locked after a spell of nothing. back in?",
-                VaultLockReason.WorkstationLocked => lead + "you locked windows, so it locked too.",
-                _ => lead + "drop the master password and let's go.",
+                VaultLockReason.Idle => lead + (pt ? "trancado por inatividade. voltar?" : "locked after a spell of nothing. back in?"),
+                VaultLockReason.WorkstationLocked => lead + (pt ? "você bloqueou o Windows, então o cofre trancou também." : "you locked windows, so it locked too."),
+                _ => lead + (pt ? "digite a senha mestra para entrar." : "drop the master password and let's go."),
             };
         }
 
-        LockFooter.Text = (facts.IdleMinutes > 0
-                              ? "AUTO-LOCKS AFTER " + facts.IdleMinutes + " MIN IDLE"
-                              : "AUTO-LOCKS WHEN IDLE")
-                          + " \u00b7 NOTHING LEAVES THIS MACHINE";
+        LockFooter.Text = pt
+            ? (facts.IdleMinutes > 0
+                ? "TRANCA SOZINHO APÓS " + facts.IdleMinutes + " MIN SEM USO"
+                : "TRANCA SOZINHO QUANDO OCIOSO")
+              + " \u00b7 NADA SAI DESTE PC"
+            : (facts.IdleMinutes > 0
+                ? "AUTO-LOCKS AFTER " + facts.IdleMinutes + " MIN IDLE"
+                : "AUTO-LOCKS WHEN IDLE")
+              + " \u00b7 NOTHING LEAVES THIS MACHINE";
     }
 
     private void ShowLockError(string? message)
@@ -835,22 +971,26 @@ public partial class MainWindow : Window
         if (sender is not Button { Tag: AccountTile tile }) return;
         e.Handled = true;
 
+        var pt = LanguageSwitcher.IsPortuguese;
         var menu = new ContextMenu();
 
         menu.Items.Add(MenuItemFor(
-            tile.Account.IsFavourite ? "Unpin" : "Pin to front", () => ToggleFavourite(tile)));
-        menu.Items.Add(MenuItemFor("Copy password", () => CopyPassword(tile)));
+            tile.Account.IsFavourite
+                ? (pt ? "Desafixar" : "Unpin")
+                : (pt ? "Fixar no início" : "Pin to front"),
+            () => ToggleFavourite(tile)));
+        menu.Items.Add(MenuItemFor(pt ? "Copiar senha" : "Copy password", () => CopyPassword(tile)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MenuItemFor("Edit…", () => EditAccount(tile)));
-        menu.Items.Add(MenuItemFor("Recovery sheet…", () => ShowRecoverySheet(tile)));
-        menu.Items.Add(MenuItemFor("Refresh rank and level", async () => await RefreshOneAsync(tile)));
-        menu.Items.Add(MenuItemFor("Estimate account age", async () => await EstimateAgeAsync(tile)));
+        menu.Items.Add(MenuItemFor(pt ? "Editar…" : "Edit…", () => EditAccount(tile)));
+        menu.Items.Add(MenuItemFor(pt ? "Ficha de recuperação…" : "Recovery sheet…", () => ShowRecoverySheet(tile)));
+        menu.Items.Add(MenuItemFor(pt ? "Atualizar elo e nível" : "Refresh rank and level", async () => await RefreshOneAsync(tile)));
+        menu.Items.Add(MenuItemFor(pt ? "Estimar idade da conta" : "Estimate account age", async () => await EstimateAgeAsync(tile)));
         menu.Items.Add(new Separator());
         if (tile.HasDismissedWarnings)
-            menu.Items.Add(MenuItemFor("Show hidden warnings", () => RestoreWarnings(tile)));
+            menu.Items.Add(MenuItemFor(pt ? "Mostrar avisos ocultos" : "Show hidden warnings", () => RestoreWarnings(tile)));
 
-        menu.Items.Add(MenuItemFor("Forget saved session", () => ForgetSession(tile)));
-        menu.Items.Add(MenuItemFor("Move to trash…", () => RemoveAccount(tile)));
+        menu.Items.Add(MenuItemFor(pt ? "Esquecer sessão salva" : "Forget saved session", () => ForgetSession(tile)));
+        menu.Items.Add(MenuItemFor(pt ? "Mover para lixeira…" : "Move to trash…", () => RemoveAccount(tile)));
 
         menu.PlacementTarget = sender as UIElement;
         menu.IsOpen = true;
@@ -1150,8 +1290,12 @@ public partial class MainWindow : Window
             // "minimize after sign-in": get out of the way once you're in. Taskbar, not tray, and the
             // vault stays unlocked — the one-shot flag makes OnStateChanged skip hide/lock for this
             // minimise. Never Close(): that would tear down the stealth chat proxy.
-            if (result.IsSuccess && vault.Settings.MinimizeAfterSignIn
-                && WindowState != WindowState.Minimized)
+            if (result.IsSuccess && vault.Settings.HideToTrayAfterSignIn)
+            {
+                if (IsVisible) Hide();
+            }
+            else if (result.IsSuccess && vault.Settings.MinimizeAfterSignIn
+                     && IsVisible && WindowState != WindowState.Minimized)
             {
                 _minimizeToTaskbarPending = true;
                 WindowState = WindowState.Minimized;
@@ -1161,14 +1305,17 @@ public partial class MainWindow : Window
             // about the window you are already looking at is noise.
             if (result.IsSuccess && (!IsVisible || WindowState == WindowState.Minimized))
             {
-                _tray?.Notify("you're in - glhf", "Signed in as " + tile.Title + ".");
+                _tray?.Notify(
+                    LanguageSwitcher.T("you're in - glhf", "conta logada - bom jogo"),
+                    LanguageSwitcher.T("Signed in as ", "Entrou como ") + tile.Title + ".");
             }
 
             if (!result.IsSuccess)
             {
+                if (!IsVisible) BringToFront();
                 Dialog.Say(
                     this,
-                    "Could not sign in",
+                    LanguageSwitcher.T("Could not sign in", "Não foi possível entrar"),
                     result.Message);
             }
 
@@ -1177,9 +1324,10 @@ public partial class MainWindow : Window
                 // Worth its own message: the sign-in itself may have been fine, but anything learned
                 // along the way — a captured session above all — has just been lost, so the next
                 // sign-in will type the password again.
+                if (!IsVisible) BringToFront();
                 Dialog.Say(
                     this,
-                    "Could not save",
+                    LanguageSwitcher.T("Could not save", "Não foi possível salvar"),
                     "Signed in, but the vault could not be saved, so this account's session and " +
                     "details were not kept. The next sign-in will type the password again.\n\n" + saveError);
             }
@@ -1209,6 +1357,7 @@ public partial class MainWindow : Window
     private Task<string?> RequestVerificationCodeAsync(VerificationPrompt prompt, CancellationToken cancellationToken)
         => Dispatcher.InvokeAsync(() =>
         {
+            if (!IsVisible) BringToFront();
             var dialog = new VerificationCodeWindow(prompt) { Owner = this };
             return dialog.ShowDialog() == true ? dialog.Code : null;
         }).Task;

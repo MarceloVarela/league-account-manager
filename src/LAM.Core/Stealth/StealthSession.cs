@@ -62,7 +62,7 @@ public sealed class StealthSession : IDisposable
     /// </summary>
     public static async Task<StealthSession?> TryStartAsync(
         StealthOptions options, Func<StealthMode> mode, Func<bool> lobbyChat, Action<string>? trace,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<bool>? isPortuguese = null)
     {
         if (!ResolvesLocally(options.Host, trace)) return null;
 
@@ -72,12 +72,20 @@ public sealed class StealthSession : IDisposable
         var certificate = await certificates.TryLoadAsync(options.EmbeddedCertificate, cancellationToken);
         if (certificate is null) return null;
 
-        // The marker lives beside the certificate cache, so "greeted" survives a restart the same
-        // way the certificate does.
-        var root = Path.GetDirectoryName(options.CertificateCachePath) ?? ".";
+        // Greet once per client launch (not just once ever), while avoiding duplicate spam on
+        // mid-session socket reconnects.
+        var greetedThisSession = false;
 
         var chat = new ChatProxy(
-            certificate, mode, lobbyChat, () => StealthGreeting.ClaimFirstRun(root), trace);
+            certificate, mode, lobbyChat,
+            () =>
+            {
+                if (greetedThisSession) return false;
+                greetedThisSession = true;
+                return true;
+            },
+            trace,
+            isPortuguese);
 
         if (!chat.TryStart())
         {

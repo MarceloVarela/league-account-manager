@@ -13,6 +13,7 @@ publish/
 vault.dat
 vault-*.dat
 hello.bin
+autounlock.bin
 *.pfx
 *.p12
 *.key

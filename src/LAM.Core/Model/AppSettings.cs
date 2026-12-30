@@ -33,6 +33,9 @@ public sealed class AppSettings
     /// is anything decrypted to read this from.
     /// </summary>
     public bool UseDarkTheme { get; set; } = true;
+
+    /// <summary>UI language code ("en" or "pt"). Mirrored to disk outside the vault by LanguagePreference.</summary>
+    public string Language { get; set; } = "en";
     /// <summary>Minutes of inactivity before the vault re-locks. Zero disables the idle timer.</summary>
     public int AutoLockMinutes { get; set; } = 5;
 
@@ -47,6 +50,18 @@ public sealed class AppSettings
     /// like it crashed, so this is opted into rather than assumed.
     /// </summary>
     public bool MinimizeToTray { get; set; }
+
+    /// <summary>
+    /// Clicking the window's close button hides to the notification area instead of exiting,
+    /// keeping stealth mode, the Riot Client watcher and quick swap running in the background.
+    /// </summary>
+    public bool CloseToTray { get; set; } = true;
+
+    /// <summary>
+    /// When launching automatically with Windows, start hidden in the notification area instead of
+    /// showing the main window on screen.
+    /// </summary>
+    public bool StartWithWindowsMinimized { get; set; } = true;
 
     /// <summary>Whether alt + \ raises the quick-swap flyout system-wide.</summary>
     public bool QuickSwapHotkey { get; set; } = true;
@@ -101,10 +116,28 @@ public sealed class AppSettings
     public bool LaunchGameAfterSignIn { get; set; } = true;
 
     /// <summary>
+    /// Politely closes the Riot Client UI window once the League client window appears,
+    /// without touching the game or background services.
+    /// </summary>
+    public bool CloseRiotClientAfterLeagueOpens { get; set; } = true;
+
+    /// <summary>
     /// Drop the window to the taskbar once a sign-in succeeds, so it is out of the way without being
     /// closed (closing would tear down the stealth chat proxy) or hidden to the tray. Off by default.
     /// </summary>
     public bool MinimizeAfterSignIn { get; set; }
+
+    /// <summary>
+    /// Hide the window back to the notification area once a sign-in succeeds, keeping stealth,
+    /// the Riot Client watcher and quick swap active without staying on the taskbar.
+    /// </summary>
+    public bool HideToTrayAfterSignIn { get; set; }
+
+    /// <summary>
+    /// When signing in from the quick-swap flyout, keep the main window hidden and run the sign-in
+    /// completely in the background (only surfacing if a verification code or error needs attention).
+    /// </summary>
+    public bool QuickSwapInBackground { get; set; }
 
     /// <summary>
     /// Restore your saved League settings after each sign-in.

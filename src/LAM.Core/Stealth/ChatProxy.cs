@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -33,6 +34,7 @@ public sealed class ChatProxy : IDisposable
     /// that the greeting became spam for something the user already knew.
     /// </summary>
     private readonly Func<bool> _shouldGreet;
+    private readonly Func<bool> _isPortuguese;
     private readonly Action<string>? _trace;
 
     /// <summary>
@@ -61,13 +63,15 @@ public sealed class ChatProxy : IDisposable
     public bool IsListening => _listener is not null;
 
     public ChatProxy(SslStreamCertificateContext certificate, Func<StealthMode> mode,
-        Func<bool> lobbyChat, Func<bool>? shouldGreet = null, Action<string>? trace = null)
+        Func<bool> lobbyChat, Func<bool>? shouldGreet = null, Action<string>? trace = null,
+        Func<bool>? isPortuguese = null)
     {
         _certificate = certificate;
         _mode = mode;
         _lobbyChat = lobbyChat;
         _shouldGreet = shouldGreet ?? (() => false);
         _trace = trace;
+        _isPortuguese = isPortuguese ?? (() => false);
     }
 
     /// <summary>Where to relay to. Known only once the client has fetched its configuration.</summary>
@@ -256,7 +260,14 @@ public sealed class ChatProxy : IDisposable
 
             // Nothing complete yet — the stanza is still being received. Holding the bytes is the
             // whole point: forwarding a half stanza now means the rewrite never sees it.
-            if (stanzas.Count == 0) continue;
+            // Pure-whitespace chunks when nothing is buffered are XMPP keepalives (" ", "\n") and
+            // must pass through immediately so Riot's chat server does not time out idle sessions.
+            if (stanzas.Count == 0)
+            {
+                if (!splitter.HasPending && IsPureWhitespace(buffer, read))
+                    await to.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                continue;
+            }
 
             foreach (var stanza in stanzas)
             {
@@ -307,7 +318,12 @@ public sealed class ChatProxy : IDisposable
             if (read == 0) return;
 
             var stanzas = splitter.Push(buffer, read);
-            if (stanzas.Count == 0) continue;
+            if (stanzas.Count == 0)
+            {
+                if (!splitter.HasPending && IsPureWhitespace(buffer, read))
+                    await to.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                continue;
+            }
 
             foreach (var stanza in stanzas)
             {
@@ -322,15 +338,9 @@ public sealed class ChatProxy : IDisposable
                     await to.WriteAsync(
                         Encoding.UTF8.GetBytes(relay.Friend.Presence()), cancellationToken);
 
-                    // Once, ever. Phrased as a statement rather than an instruction: stealth is
-                    // already applied by the time this arrives, and nothing here needs doing.
                     if (_shouldGreet())
                     {
-                        await SayAsync(relay,
-                            "Stealth is on and you are already appearing " + Word(_mode())
-                            + ". Nothing to do \u2014 message me only if you want to change it: "
-                            + "offline, mobile or online.",
-                            cancellationToken);
+                        _ = GreetWhenLeagueReadyAsync(relay, cancellationToken);
                     }
                 }
             }
@@ -360,22 +370,39 @@ public sealed class ChatProxy : IDisposable
                 // presence (which can be minutes) or reading the mode back before the app has saved
                 // it. Passing it explicitly is what makes the chat command actually change the status.
                 await RefreshPresenceAsync(mode, cancellationToken);
-                await SayAsync(relay, "You are now appearing " + Word(mode) + ".", cancellationToken);
+                await SayAsync(relay,
+                    _isPortuguese()
+                        ? "Agora você está aparecendo como: " + Word(mode) + "."
+                        : "You are now appearing as: " + Word(mode) + ".",
+                    cancellationToken,
+                    replyToStanza: stanza);
                 return;
 
             case StealthCommand.Status:
-                await SayAsync(relay, "You are appearing " + Word(_mode()) + ".", cancellationToken);
+                await SayAsync(relay,
+                    _isPortuguese()
+                        ? "Você está aparecendo como: " + Word(_mode()) + "."
+                        : "You are appearing as: " + Word(_mode()) + ".",
+                    cancellationToken,
+                    replyToStanza: stanza);
                 return;
 
             case StealthCommand.Help:
                 await SayAsync(relay,
-                    "Send offline, mobile or online to change how you appear. Send status to check.",
-                    cancellationToken);
+                    _isPortuguese()
+                        ? "Comandos: offline, mobile (celular), online ou status."
+                        : "Send offline, mobile or online to change how you appear. Send status to check.",
+                    cancellationToken,
+                    replyToStanza: stanza);
                 return;
 
             case StealthCommand.Unknown:
-                await SayAsync(relay, "I did not understand that. Send help for the list.",
-                    cancellationToken);
+                await SayAsync(relay,
+                    _isPortuguese()
+                        ? "Não entendi. Digite ajuda (ou help) para ver os comandos."
+                        : "I did not understand that. Send help for the list.",
+                    cancellationToken,
+                    replyToStanza: stanza);
                 return;
 
             default:
@@ -388,18 +415,97 @@ public sealed class ChatProxy : IDisposable
     private static string Word(StealthMode mode) => mode switch
     {
         StealthMode.Offline => "offline",
-        StealthMode.Mobile => "on mobile",
+        StealthMode.Mobile => "mobile",
         _ => "online",
     };
 
-    private static async Task SayAsync(Relay relay, string text, CancellationToken cancellationToken)
+    private async Task GreetWhenLeagueReadyAsync(Relay relay, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Riot Client opens the XMPP connection long before LeagueClientUx starts. Sending the
+            // greeting right away delivers it before League's chat UI exists, so the window looks
+            // empty once the player gets in. Wait until LeagueClientUx has a visible window, then
+            // give its chat store a moment to finish loading.
+            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(3);
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (HasLeagueClientWindow()) break;
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            }
+
+            if (!HasLeagueClientWindow()) return;
+
+            await Task.Delay(TimeSpan.FromSeconds(6), cancellationToken);
+
+            var greeting = _isPortuguese()
+                ? "Olá! Modo invisível ativo — você está aparecendo como: " + Word(_mode())
+                  + ". Comandos: offline, mobile, online, status ou help."
+                : "Hello! Stealth mode active — you are appearing as: " + Word(_mode())
+                  + ". Commands: offline, mobile, online, status or help.";
+
+            await SayAsync(relay, greeting, cancellationToken);
+            _trace?.Invoke("stealth greeting sent to League chat");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static bool HasLeagueClientWindow()
+    {
+        Process[] processes;
+        try
+        {
+            processes = Process.GetProcessesByName("LeagueClientUx");
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        var found = false;
+        foreach (var process in processes)
+        {
+            try
+            {
+                if (!process.HasExited && process.MainWindowHandle != IntPtr.Zero)
+                    found = true;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        return found;
+    }
+
+    private static bool IsPureWhitespace(byte[] buffer, int count)
+    {
+        if (count <= 0) return false;
+        for (var i = 0; i < count; i++)
+        {
+            var b = buffer[i];
+            if (b != (byte)' ' && b != (byte)'\n' && b != (byte)'\r' && b != (byte)'\t')
+                return false;
+        }
+        return true;
+    }
+
+    private static async Task SayAsync(
+        Relay relay, string text, CancellationToken cancellationToken, string? replyToStanza = null)
     {
         if (!relay.Friend.IsPresent) return;
 
         try
         {
             await relay.ToClient.WriteAsync(
-                Encoding.UTF8.GetBytes(relay.Friend.Say(text)), cancellationToken);
+                Encoding.UTF8.GetBytes(relay.Friend.Say(text, replyToStanza)), cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException
                                        or OperationCanceledException)
